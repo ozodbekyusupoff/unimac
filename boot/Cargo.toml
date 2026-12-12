@@ -1,0 +1,18 @@
+[package]
+name = "unimac-boot"
+description = "UEFI loader: hardware probe today, macOS loader later"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "unimac-boot"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+unimac-core.workspace = true
+serde_json.workspace = true
+uefi = { version = "0.42", features = ["alloc", "global_allocator", "panic_handler"] }

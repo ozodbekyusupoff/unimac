@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Creates a drive image with unimac-prep, boots it in QEMU and copies the saved report to target/qemu/out.
+# Needs: qemu-system-x86_64, mtools, OVMF (macOS: brew install qemu mtools; Ubuntu: qemu-system-x86 mtools ovmf).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=target/qemu; rm -rf "$work"; mkdir -p "$work/out/probes"
+
+for code in /opt/homebrew/share/qemu/edk2-x86_64-code.fd /usr/local/share/qemu/edk2-x86_64-code.fd \
+            /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd; do [ -f "$code" ] && break; done
+[ -f "$code" ] || { echo "OVMF firmware not found" >&2; exit 1; }
+
+cargo boot
+cargo build --release -p unimac-prep
+img=$work/usb.img
+target/release/unimac-prep create --disk-image "$img" --size 600
+part="$img@@1M" # the loader partition starts at 1 MiB
+
+# Optional second disk, for example from tools/make-apfs-test.py.
+extra=(); [ -n "${UNIMAC_DISK:-}" ] && extra=(-drive "file=$UNIMAC_DISK,format=raw,if=ide,snapshot=on")
+
+accel=tcg; [ -w /dev/kvm ] && accel=kvm
+qemu-system-x86_64 -machine q35,accel=$accel -cpu max -smp 2 -m 1024 -display none -no-reboot \
+  -drive if=pflash,format=raw,readonly=on,file="$code" \
+  -drive if=none,id=usb,format=raw,file="$img" -device qemu-xhci -device usb-storage,drive=usb,bootindex=0 \
+  -audiodev none,id=a -device intel-hda -device hda-duplex,audiodev=a \
+  ${extra[@]+"${extra[@]}"} \
+  -serial file:"$work/serial.log" &
+pid=$!; trap 'kill $pid 2>/dev/null || true' EXIT
+
+for _ in $(seq 180); do
+  grep -qa "\[done\]" "$work/serial.log" 2>/dev/null && break
+  kill -0 $pid 2>/dev/null || break
+  sleep 1
+done
+kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true
+mcopy -s -i "$part" ::/UNIMAC/probes/001 "$work/out/probes" || { cat "$work/serial.log"; exit 1; }
+# mtools 4.0.50 adds "_" to the name of a copied directory.
+[ -d "$work/out/probes/001" ] || mv "$work/out/probes/001_" "$work/out/probes/001"
+mtype -i "$part" ::/UNIMAC/boot.log | tee "$work/out/boot.log"
+UNIMAC_REPORTS="$PWD/$work/out/probes" cargo test -q -p unimac-core saved_probes

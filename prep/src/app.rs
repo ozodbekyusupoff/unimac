@@ -1,0 +1,328 @@
+//! The window. It only shows state and starts jobs; all work is in the library.
+use eframe::egui::{self, Color32, RichText};
+use std::{path::{Path, PathBuf}, sync::{Arc, atomic::Ordering, mpsc::{self, Receiver}}, thread, time::Duration};
+use unimac_core::{report::Report, rules::{Level, Status, Verdict}};
+use unimac_prep::{error::{Error, Result}, evaluate, hw::{self, Disk}, image, job::{Job, log, log_path}, text::{t, tf}, writer::{self, Plan}};
+
+const GREEN: Color32 = Color32::from_rgb(0x2e, 0x7d, 0x32);
+const AMBER: Color32 = Color32::from_rgb(0x9a, 0x5b, 0x00);
+const RED: Color32 = Color32::from_rgb(0xb7, 0x1c, 0x1c);
+/// Apple's current image is 0.96 GB; used only until the real size is known.
+const DOWNLOAD_SIZE: u64 = 1 << 30;
+
+#[derive(PartialEq, Clone, Copy)]
+enum Choice { Download, File, ProbeOnly }
+#[derive(PartialEq, Clone, Copy)]
+enum Ask { Nothing, Unverified, Erase }
+enum Outcome { Done, Failed(String) }
+
+struct App {
+    report: Option<Report>,
+    verdict: Option<Verdict>,
+    /// Name of an opened report; `None` while showing this computer.
+    other: Option<String>,
+    problem: Option<String>,
+    checking: Option<Receiver<Result<Report>>>,
+    this_computer: Option<Report>,
+    choice: Choice,
+    file: Option<PathBuf>,
+    drives: Vec<Disk>,
+    drive: usize,
+    ask: Ask,
+    running: Option<(Arc<Job>, Receiver<Outcome>)>,
+    outcome: Option<Outcome>,
+}
+
+pub fn run() -> std::result::Result<(), eframe::Error> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([640.0, 800.0]).with_min_inner_size([520.0, 520.0]),
+        ..Default::default()
+    };
+    eframe::run_native(t("title"), options, Box::new(|cc| {
+        cc.egui_ctx.set_theme(egui::Theme::Light);
+        Ok(Box::new(App::new(cc.egui_ctx.clone())))
+    }))
+}
+
+impl App {
+    fn new(ctx: egui::Context) -> Self {
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = tx.send(hw::collect());
+            ctx.request_repaint();
+        });
+        let mut app = Self {
+            report: None, verdict: None, other: None, problem: None, checking: Some(rx), this_computer: None,
+            choice: Choice::ProbeOnly, file: None, drives: Vec::new(), drive: 0, ask: Ask::Nothing, running: None, outcome: None,
+        };
+        app.refresh();
+        app
+    }
+
+    fn refresh(&mut self) {
+        self.drive = 0;
+        self.drives = hw::usb_drives().unwrap_or_else(|e| {
+            log(&format!("drives: {e}"));
+            self.problem = Some(e.to_string());
+            Vec::new()
+        });
+    }
+
+    fn show_report(&mut self, r: Report, name: Option<String>) {
+        self.verdict = Some(evaluate(&r));
+        self.report = Some(r);
+        self.other = name;
+        self.problem = None;
+    }
+
+    fn open_report(&mut self) {
+        let Some(p) = rfd::FileDialog::new().add_filter("UniMac report", &["json"]).pick_file() else { return };
+        let loaded = std::fs::read_to_string(&p).map_err(|e| e.to_string())
+            .and_then(|s| Report::from_json(&s).map_err(|e| e.to_string()));
+        match loaded {
+            Ok(r) => self.show_report(r, Some(p.display().to_string())),
+            Err(e) => self.problem = Some(e),
+        }
+    }
+
+    fn save_report(&mut self) {
+        let Some(r) = &self.report else { return };
+        let Some(p) = rfd::FileDialog::new().set_file_name("report.json").save_file() else { return };
+        if let Err(e) = std::fs::write(p, r.to_json()) {
+            self.problem = Some(e.to_string());
+        }
+    }
+
+    fn plan(&self) -> Plan {
+        Plan { image: self.file.clone().filter(|_| self.choice == Choice::File), report: self.this_computer.clone() }
+    }
+    fn needed(&self) -> u64 {
+        self.plan().needed().unwrap_or(0) + if self.choice == Choice::Download { DOWNLOAD_SIZE } else { 0 }
+    }
+
+    fn start(&mut self, ctx: &egui::Context) {
+        let (job, (tx, rx)) = (Arc::new(Job::default()), mpsc::channel());
+        let (disk, plan, download) = (self.drives[self.drive].clone(), self.plan(), self.choice == Choice::Download);
+        let (worker, ctx) = (job.clone(), ctx.clone());
+        thread::spawn(move || {
+            let outcome = match create(&disk, plan, download, &worker) {
+                Ok(()) => Outcome::Done,
+                Err(e) => {
+                    log(&format!("error: {e}"));
+                    let state = t(if worker.erased.load(Ordering::Relaxed) { "drive_left_empty" } else { "drive_untouched" });
+                    Outcome::Failed(format!("{}\n{state}", tf("failed", e)))
+                }
+            };
+            let _ = tx.send(outcome);
+            ctx.request_repaint();
+        });
+        self.outcome = None;
+        self.running = Some((job, rx));
+    }
+
+    fn poll(&mut self) {
+        if let Some(r) = self.checking.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.checking = None;
+            match r {
+                Ok(r) => {
+                    self.this_computer = Some(r.clone());
+                    self.show_report(r, None);
+                }
+                Err(e) => self.problem = Some(e.to_string()),
+            }
+        }
+        if let Some(o) = self.running.as_ref().and_then(|(_, rx)| rx.try_recv().ok()) {
+            self.running = None;
+            self.outcome = Some(o);
+            self.refresh();
+        }
+    }
+
+    fn computer(&mut self, ui: &mut egui::Ui) {
+        ui.heading(self.other.as_ref().map_or(t("computer").into(), |n| tf("other_computer", n)));
+        if self.checking.is_some() {
+            ui.horizontal(|ui| { ui.spinner(); ui.label(t("checking")); });
+        }
+        if let Some(p) = &self.problem {
+            ui.colored_label(RED, p);
+        }
+        if let Some(v) = &self.verdict {
+            let color = match v.level { Level::A | Level::B => GREEN, Level::C | Level::D => AMBER, _ => RED };
+            ui.label(RichText::new(t(&format!("level_{:?}", v.level))).size(18.0).strong().color(color));
+            ui.add_space(4.0);
+            for f in &v.findings {
+                let color = match f.status { Status::Works => GREEN, Status::NotWorking => RED, _ => AMBER };
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(crate::status_text(f.status)).color(color).strong());
+                    ui.label(format!("{}: {}", f.component.name(), f.name));
+                });
+                ui.indent(&f.name, |ui| ui.label(RichText::new(&f.note).small()));
+            }
+            if !v.steps.is_empty() {
+                ui.add_space(6.0);
+                ui.label(RichText::new(t("steps")).strong());
+                for s in &v.steps {
+                    ui.label(format!("• {s}"));
+                }
+            }
+            ui.collapsing(t("requirements"), |ui| {
+                for (text, met) in &v.requirements {
+                    let (key, color) = match met { Some(true) => ("req_met", GREEN), Some(false) => ("req_failed", RED), None => ("req_unknown", AMBER) };
+                    ui.horizontal_wrapped(|ui| { ui.label(text); ui.colored_label(color, t(key)); });
+                }
+            });
+        }
+        ui.horizontal(|ui| {
+            if ui.add_enabled(self.report.is_some(), egui::Button::new(t("save_report"))).clicked() {
+                self.save_report();
+            }
+            if ui.button(t("open_report")).clicked() {
+                self.open_report();
+            }
+        });
+    }
+
+    fn image(&mut self, ui: &mut egui::Ui) {
+        ui.heading(t("image"));
+        ui.radio_value(&mut self.choice, Choice::Download, t("image_download"));
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut self.choice, Choice::File, t("image_file"));
+            if self.choice == Choice::File {
+                if ui.button(t("image_choose")).clicked() && let Some(p) = rfd::FileDialog::new().add_filter("BaseSystem.dmg", &["dmg"]).pick_file() {
+                    match image::check_file(&p) {
+                        Ok(_) => (self.file, self.problem) = (Some(p), None),
+                        Err(e) => self.problem = Some(e.to_string()),
+                    }
+                }
+                ui.label(self.file.as_ref().map_or(t("image_none").into(), |p| p.display().to_string()));
+            }
+        });
+        ui.radio_value(&mut self.choice, Choice::ProbeOnly, t("image_probe_only"));
+    }
+
+    fn drive(&mut self, ui: &mut egui::Ui) {
+        ui.heading(t("drive"));
+        ui.horizontal(|ui| {
+            if self.drives.is_empty() {
+                ui.label(t("drive_none"));
+            } else {
+                let drives = &self.drives;
+                egui::ComboBox::from_id_salt("drive").width(380.0)
+                    .show_index(ui, &mut self.drive, drives.len(), |i| drives[i].label());
+            }
+            if ui.button(t("refresh")).clicked() {
+                self.refresh();
+            }
+        });
+        if self.drives.get(self.drive).is_some_and(|d| d.size < self.needed()) {
+            ui.colored_label(RED, tf("drive_small", format!("{:.1} GB", self.needed() as f64 / 1e9)));
+        }
+    }
+
+    fn actions(&mut self, ui: &mut egui::Ui) {
+        if let Some((job, _)) = &self.running {
+            let (step, part) = job.progress();
+            if !step.is_empty() {
+                ui.label(t(step));
+            }
+            ui.add(egui::ProgressBar::new(part).show_percentage());
+            let stopping = job.check().is_err();
+            if ui.add_enabled(!stopping, egui::Button::new(t(if stopping { "cancelling" } else { "cancel" }))).clicked() {
+                job.cancel();
+            }
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
+            return;
+        }
+        match &self.outcome {
+            Some(Outcome::Done) => {
+                ui.colored_label(GREEN, RichText::new(t("done")).strong());
+                for k in ["next_1", "next_2", "next_3"] { ui.label(t(k)); }
+            }
+            Some(Outcome::Failed(m)) => { ui.colored_label(RED, m); }
+            None => {}
+        }
+        let ready = self.drives.get(self.drive).is_some_and(|d| d.size >= self.needed())
+            && (self.choice != Choice::File || self.file.is_some());
+        ui.horizontal(|ui| {
+            if ui.add_enabled(ready, egui::Button::new(RichText::new(t("create")).size(18.0))).clicked() {
+                let unsigned = self.choice == Choice::File && self.file.as_deref().and_then(image::chunklist_for).is_none();
+                self.ask = if unsigned { Ask::Unverified } else { Ask::Erase };
+            }
+            if ui.button(t("show_log")).clicked() {
+                open_file(&log_path());
+            }
+        });
+    }
+
+    fn dialog(&mut self, ctx: &egui::Context) {
+        let Some(disk) = self.drives.get(self.drive) else { self.ask = Ask::Nothing; return };
+        let (title, body, yes) = match self.ask {
+            Ask::Nothing => return,
+            Ask::Unverified => ("unverified_title", t("unverified_body").into(), "unverified_yes"),
+            Ask::Erase => ("confirm_title", tf("confirm_body", disk.label()), "confirm_yes"),
+        };
+        let mut answer = None;
+        let modal = egui::Modal::new(egui::Id::unique("ask")).show(ctx, |ui| {
+            ui.set_max_width(420.0);
+            ui.heading(t(title));
+            ui.label(body);
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button(t("confirm_no")).clicked() { answer = Some(false); }
+                if ui.button(RichText::new(t(yes)).color(RED)).clicked() { answer = Some(true); }
+            });
+        });
+        if modal.should_close() {
+            answer = Some(false);
+        }
+        match (answer, self.ask) {
+            (Some(true), Ask::Unverified) => self.ask = Ask::Erase,
+            (Some(true), _) => { self.ask = Ask::Nothing; self.start(ctx); }
+            (Some(false), _) => self.ask = Ask::Nothing,
+            (None, _) => {}
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        self.poll();
+        egui::CentralPanel::default().show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                ui.colored_label(AMBER, t("not_bootable_yet"));
+                ui.separator();
+                let idle = self.running.is_none();
+                self.computer(ui);
+                ui.separator();
+                ui.add_enabled_ui(idle, |ui| { self.image(ui); ui.separator(); self.drive(ui); });
+                ui.separator();
+                self.actions(ui);
+            });
+        });
+        let ctx = ui.ctx().clone();
+        self.dialog(&ctx);
+    }
+}
+
+fn create(disk: &Disk, mut plan: Plan, download: bool, job: &Job) -> Result<()> {
+    if download {
+        plan.image = Some(image::download(&std::env::temp_dir().join("unimac-tahoe"), job)?);
+    } else if let Some(p) = &plan.image && let Some(list) = image::chunklist_for(p) {
+        image::verify(p, &list, job)?;
+    }
+    if disk.size < plan.needed()? {
+        return Err(Error::Message("the drive is too small".into()));
+    }
+    // The drive may have been swapped while the image was downloading.
+    if !hw::usb_drives()?.contains(disk) {
+        return Err(Error::Message("the drive was removed or changed".into()));
+    }
+    writer::create(hw::open(disk)?, disk.size, &plan, job)
+}
+
+fn open_file(p: &Path) {
+    let program = if cfg!(windows) { "notepad" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    if let Err(e) = std::process::Command::new(program).arg(p).spawn() {
+        log(&format!("cannot open the log: {e}"));
+    }
+}

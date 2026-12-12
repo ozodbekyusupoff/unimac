@@ -1,0 +1,90 @@
+#![no_std]
+#![no_main]
+extern crate alloc;
+
+mod apfs;
+mod disk;
+mod hda;
+mod log;
+mod probe;
+
+use alloc::{string::String, vec::Vec};
+use core::time::Duration;
+use uefi::{Status, boot, entry, helpers, proto::console::text::{Key, ScanCode}, runtime::{self, ResetType}, system};
+use unimac_core::{report::Report, rules::{RuleSet, Verdict}};
+
+const WAIT_SECONDS: u32 = 10;
+
+#[entry]
+fn main() -> Status {
+    if helpers::init().is_err() {
+        return Status::ABORTED;
+    }
+    // The firmware resets the computer after 5 minutes otherwise.
+    let _ = boot::set_watchdog_timer(0, 0x10000, None);
+    let _ = system::with_stdout(|o| o.clear());
+    log::init();
+    info!("start", "unimac-boot {}", env!("CARGO_PKG_VERSION"));
+
+    let (report, dump) = probe::collect();
+    for p in &report.problems {
+        error!("probe", "{p}");
+    }
+    match evaluate(&report) {
+        Ok(v) => {
+            for f in &v.findings {
+                info!("rules", "{:?}: {} - {:?} ({})", f.component, f.name, f.status, f.rule);
+            }
+            info!("verdict", "level {:?}", v.level);
+            for s in &v.steps {
+                info!("step", "{s}");
+            }
+        }
+        Err(e) => error!("rules", "{e}"),
+    }
+    info!("boot", "this build cannot start macOS yet; it only saves a hardware report");
+
+    uefi::println!("\nP - save the report now, Esc - restart without saving. Saving in {WAIT_SECONDS} s.");
+    if ask() {
+        match probe::save(&report, &dump) {
+            Ok(path) => info!("saved", "{path}"),
+            Err(e) => error!("saved", "cannot write the report: {}", e.status()),
+        }
+        // After the report: a driver from a damaged disk may hang, and the report must survive that.
+        apfs::start_drivers();
+        for (_, path) in apfs::find_boot_efi() {
+            info!("boot", "found {path}");
+        }
+        info!("done", "nothing more to do in this build");
+        uefi::println!("\nPress any key to restart.");
+        while read_key().is_none() {
+            boot::stall(Duration::from_millis(50));
+        }
+    }
+    runtime::reset(ResetType::COLD, Status::SUCCESS, None);
+    Status::SUCCESS
+}
+
+fn evaluate(report: &Report) -> Result<Verdict, String> {
+    let files = disk::root().and_then(|mut r| disk::read_all(&mut r, "UNIMAC\\rules", ".toml"))
+        .map_err(|e| alloc::format!("cannot read UNIMAC\\rules: {}", e.status()))?;
+    let texts: Vec<String> = files.into_iter().map(String::from_utf8).collect::<Result<_, _>>()
+        .map_err(|_| String::from("a rule file is not UTF-8"))?;
+    Ok(RuleSet::parse(texts.iter().map(String::as_str))?.evaluate(report))
+}
+
+fn read_key() -> Option<Key> {
+    system::with_stdin(|i| i.read_key()).ok().flatten()
+}
+
+/// `false` only when the user pressed Esc.
+fn ask() -> bool {
+    for _ in 0..WAIT_SECONDS * 20 {
+        match read_key() {
+            Some(Key::Special(ScanCode::ESCAPE)) => return false,
+            Some(Key::Printable(c)) if matches!(char::from(c), 'p' | 'P') => return true,
+            _ => boot::stall(Duration::from_millis(50)),
+        }
+    }
+    true
+}

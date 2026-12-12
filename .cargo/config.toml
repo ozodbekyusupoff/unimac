@@ -1,0 +1,6 @@
+[alias]
+boot = "build --release -p unimac-boot --target x86_64-unknown-uefi"
+
+# One self-contained .exe: no Visual C++ runtime needed on the user's computer.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

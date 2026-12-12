@@ -1,0 +1,112 @@
+# Graphics. AMD and Intel IDs are the IOPCIMatch / IOPCIPrimaryMatch values in the Info.plist
+# files of macOS 26.5 (25F71), read on 2026-12-12. Platform IDs: Dortania OpenCore Install Guide.
+
+[[rule]]
+id = "gpu-amd-polaris"
+component = "gpu"
+when = { class = ["03"], pci = ["1002:67e0", "1002:67e3", "1002:67e8", "1002:67eb", "1002:67ef", "1002:67ff", "1002:67e1", "1002:67e7", "1002:67e9", "1002:67c0", "1002:67c1", "1002:67c2", "1002:67c4", "1002:67c7", "1002:67df", "1002:67d0", "1002:67c8", "1002:67c9", "1002:67ca", "1002:67cc", "1002:67cf"] }
+status = "works"
+level = "A"
+note = "AMD Radeon RX 400/500 series. Tahoe has a driver for it."
+source = "AMDRadeonX4000.kext 7.0.1"
+
+[[rule]]
+id = "gpu-amd-vega"
+component = "gpu"
+when = { class = ["03"], pci = ["1002:6860", "1002:6861", "1002:6862", "1002:6863", "1002:6864", "1002:6867", "1002:6868", "1002:6869", "1002:686a", "1002:686b", "1002:686c", "1002:686d", "1002:686e", "1002:687f", "1002:69a0", "1002:69a1", "1002:69a2", "1002:69a3", "1002:69af", "1002:66a0", "1002:66a1", "1002:66a2", "1002:66a3", "1002:66a7", "1002:66af"] }
+status = "works"
+level = "A"
+note = "AMD Radeon Vega or Radeon VII. Tahoe has a driver for it."
+source = "AMDRadeonX5000.kext and AMD10000Controller.kext 7.0.1"
+
+[[rule]]
+id = "gpu-amd-navi"
+component = "gpu"
+when = { class = ["03"], pci = ["1002:7310", "1002:7312", "1002:7318", "1002:7319", "1002:731a", "1002:731b", "1002:731f", "1002:7340", "1002:7341", "1002:7343", "1002:7347", "1002:734f", "1002:7360", "1002:73a2", "1002:73ab", "1002:73bf", "1002:73a3", "1002:73e3", "1002:73ff", "1002:73e0"] }
+status = "works"
+level = "A"
+note = "AMD Radeon RX 5000/6000 series. Tahoe has a driver for it."
+source = "AMDRadeonX6000.kext 7.0.1"
+
+[[rule]]
+id = "gpu-amd-other"
+component = "gpu"
+when = { class = ["03"], pci = ["1002:*"] }
+status = "no_acceleration"
+level = "D"
+note = "Tahoe has no driver for this exact AMD chip (RX 7000/9000, RX 6700 and the graphics inside Ryzen are in this group). The desktop will be slow."
+source = "ID is absent from all AMD kexts of macOS 26.5"
+
+[[rule]]
+id = "gpu-intel-kbl"
+component = "gpu"
+when = { class = ["03"], pci = ["8086:5912", "8086:5916", "8086:591b", "8086:591c", "8086:591e", "8086:5926", "8086:5927", "8086:5923", "8086:87c0"] }
+status = "works"
+level = "A"
+note = "Intel 7th generation graphics. Tahoe has a driver for it."
+source = "AppleIntelKBLGraphics.kext 24.0.5; platform id: Dortania, Kaby Lake desktop"
+actions = { smbios = "iMac20,1", properties = { "AAPL,ig-platform-id" = "00001259" } }
+
+[[rule]]
+id = "gpu-intel-cfl"
+component = "gpu"
+when = { class = ["03"], pci = ["8086:3e9b", "8086:3ea5", "8086:3ea6", "8086:3e92", "8086:3e91", "8086:3e98", "8086:9bc8", "8086:9bc5", "8086:9bc4"] }
+status = "works"
+level = "A"
+note = "Intel 8th to 10th generation graphics. Tahoe has a driver for it."
+source = "AppleIntelCFLGraphicsFramebuffer.kext 24.0.5; platform id: Dortania, Coffee Lake and Comet Lake desktop"
+actions = { smbios = "iMac20,1", properties = { "AAPL,ig-platform-id" = "07009b3e" } }
+
+[[rule]]
+id = "gpu-intel-icl"
+component = "gpu"
+when = { class = ["03"], pci = ["8086:8a70", "8086:8a71", "8086:8a51", "8086:8a5c", "8086:8a5d", "8086:8a52", "8086:8a53", "8086:8a5a", "8086:8a5b"] }
+status = "works"
+level = "A"
+note = "Intel Ice Lake laptop graphics. Tahoe has a driver for it."
+source = "AppleIntelICLLPGraphicsFramebuffer.kext 24.0.5"
+
+[[rule]]
+id = "gpu-intel-old"
+component = "gpu"
+when = { class = ["03"], pci = ["8086:*"], cpu_model = [0x3C, 0x3F, 0x45, 0x46, 0x3D, 0x47, 0x4F, 0x56, 0x4E, 0x5E, 0x55] }
+status = "no_acceleration"
+level = "C"
+note = "Intel 4th to 6th generation graphics. Apple removed this driver from Tahoe; returning it is a later stage."
+source = "No HSW, BDW or SKL graphics kext in macOS 26.5"
+
+[[rule]]
+id = "gpu-intel-ivb"
+component = "gpu"
+when = { class = ["03"], pci = ["8086:*"], cpu_lacks = ["avx2"] }
+status = "no_acceleration"
+level = "E"
+note = "Intel graphics older than the 4th generation. No driver in Tahoe."
+source = "No such graphics kext in macOS 26.5"
+
+[[rule]]
+id = "gpu-intel-other"
+component = "gpu"
+when = { class = ["03"], pci = ["8086:*"] }
+status = "no_acceleration"
+level = "D"
+note = "Tahoe has no driver for this exact Intel graphics chip. The desktop will be slow."
+source = "ID is absent from all Intel graphics kexts of macOS 26.5"
+
+[[rule]]
+id = "gpu-nvidia"
+component = "gpu"
+when = { class = ["03"], pci = ["10de:*"] }
+status = "no_acceleration"
+level = "D"
+note = "NVIDIA. Tahoe has no NVIDIA driver at all, so the desktop will be slow. An AMD card from the RX 400-6000 series solves this."
+source = "No NVIDIA kext in macOS 26.5"
+
+[[rule]]
+id = "gpu-unknown"
+component = "gpu"
+when = { class = ["03"] }
+status = "no_acceleration"
+level = "D"
+note = "Unknown graphics adapter. Only the basic screen set up by the firmware can be used."
+source = "ID is absent from macOS 26.5"

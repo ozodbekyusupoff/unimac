@@ -1,0 +1,49 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install stable --profile minimal -t x86_64-unknown-uefi && rustup default stable
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 mtools ovmf
+      - run: cargo test
+      - name: Allow KVM
+        run: sudo chmod 666 /dev/kvm || true
+      - run: tools/qemu-test.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: qemu, path: "target/qemu/serial.log\ntarget/qemu/out", if-no-files-found: ignore }
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install stable --profile minimal -t x86_64-unknown-uefi && rustup default stable
+      - run: cargo boot
+      - run: cargo test
+      - run: cargo build --release -p unimac-prep
+      - name: Run the program on this machine
+        shell: bash
+        run: |
+          set -e
+          exe=target/release/unimac-prep.exe
+          $exe check --save report.json
+          $exe evaluate report.json
+          echo "--- drives (the runner has no USB drive, so the list must be empty)"
+          test -z "$($exe drives)"
+          $exe create --disk-image disk.img --size 600
+      - uses: actions/upload-artifact@v4
+        with: { name: unimac-prep-windows, path: target/release/unimac-prep.exe }
+
+  kexts:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install stable --profile minimal -c rust-src && rustup default stable
+      - run: kexts/build.sh

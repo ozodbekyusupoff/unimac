@@ -1,0 +1,130 @@
+# Minimum requirements and processor rules. First match per component wins.
+# Intel models: linux/arch/x86/include/asm/intel-family.h (checked 2026-12-12).
+
+[[requirement]]
+id = "req-cpu-64"
+text = "64-bit x86 processor"
+fails = { cpu_lacks = ["lm", "nx"] }
+source = "macOS Tahoe has no 32-bit x86 kernel"
+
+[[requirement]]
+id = "req-cpu-avx2"
+text = "Processor with AVX2 (Intel 4th generation or newer, AMD Ryzen)"
+fails = { cpu_lacks = ["avx2", "sse4_2"] }
+source = "acidanthera/CryptexFixup README: since macOS 13 the shared cache for Intel needs AVX2"
+
+[[requirement]]
+id = "req-uefi"
+text = "UEFI firmware (not legacy BIOS)"
+fails = { uefi = false }
+source = "unimac-boot is a UEFI application"
+
+[[requirement]]
+id = "req-memory"
+text = "8 GB of memory"
+fails = { memory_below_mib = 7168 }
+source = "Apple states no number; 8 GB is the smallest Intel Mac Tahoe supports (iMac 2020). 7168 leaves room for memory reserved by graphics"
+
+[[requirement]]
+id = "req-usb"
+text = "USB drive of 2 GB or more"
+source = "Recovery image of 2026-11 is 0.96 GB; the loader partition takes 0.5 GB"
+
+[[requirement]]
+id = "req-internet"
+text = "Wired Internet connection for the Recovery image"
+source = "Recovery downloads the system during installation"
+
+[[rule]]
+id = "firmware-legacy"
+component = "firmware"
+when = { uefi = false }
+status = "not_working"
+level = "Unsupported"
+note = "Windows was started in legacy BIOS mode. UniMac needs UEFI."
+step = "In firmware setup, turn off CSM / Legacy boot and select UEFI mode. Windows installed in legacy mode will not start until you change it back."
+source = "unimac-boot is a UEFI application"
+
+[[rule]]
+id = "firmware-secure-boot"
+component = "firmware"
+when = { secure_boot = true }
+status = "limited"
+note = "Secure Boot is on. The UniMac loader is not signed by Microsoft, so the firmware will refuse to start it."
+step = "In firmware setup, open Security or Boot and set Secure Boot to Disabled. If BitLocker is on, save its recovery key first."
+source = "UEFI 2.10, chapter 32"
+
+[[rule]]
+id = "firmware-ok"
+component = "firmware"
+status = "works"
+note = "UEFI firmware, nothing to change."
+source = "UEFI 2.10"
+
+[[rule]]
+id = "memory-low"
+component = "memory"
+when = { memory_below_mib = 7168 }
+status = "limited"
+note = "Less than 8 GB. No supported Intel Mac has this little; expect a very slow system."
+source = "Same as req-memory"
+
+[[rule]]
+id = "memory-ok"
+component = "memory"
+status = "works"
+note = "Enough memory."
+source = "Same as req-memory"
+
+[[rule]]
+id = "cpu-not-64"
+component = "cpu"
+when = { cpu_lacks = ["lm", "nx", "sse4_2"] }
+status = "not_working"
+level = "Unsupported"
+note = "This processor lacks instructions the Tahoe kernel needs."
+source = "macOS Tahoe has no 32-bit x86 kernel"
+
+[[rule]]
+id = "cpu-no-avx2"
+component = "cpu"
+when = { cpu_lacks = ["avx2"] }
+status = "not_working"
+level = "E"
+note = "No AVX2. Tahoe's system libraries need it; a workaround is the lowest priority of the project."
+source = "acidanthera/CryptexFixup README"
+
+[[rule]]
+id = "cpu-intel-4-10"
+component = "cpu"
+when = { cpu_vendor = "GenuineIntel", cpu_family = [6], cpu_model = [0x3C, 0x3F, 0x45, 0x46, 0x3D, 0x47, 0x4F, 0x56, 0x4E, 0x5E, 0x55, 0x8E, 0x9E, 0xA5, 0xA6, 0x7D, 0x7E] }
+status = "works"
+level = "A"
+note = "Intel 4th to 10th generation, close to the processors in real Macs."
+source = "intel-family.h; docs/HARDWARE.md"
+
+[[rule]]
+id = "cpu-intel-11-14"
+component = "cpu"
+when = { cpu_vendor = "GenuineIntel", cpu_family = [6], cpu_model = [0xA7, 0x8C, 0x8D, 0x97, 0x9A, 0xB7, 0xBA, 0xBF] }
+status = "limited"
+level = "B"
+note = "Apple never shipped this generation. It needs kernel patches."
+source = "intel-family.h; docs/HARDWARE.md"
+
+[[rule]]
+id = "cpu-ryzen"
+component = "cpu"
+when = { cpu_vendor = "AuthenticAMD", cpu_family = [0x17, 0x19, 0x1A] }
+status = "limited"
+level = "B"
+note = "AMD Ryzen. Apple never shipped AMD processors, so it needs kernel patches."
+source = "AMD_Vanilla README: families 17h, 19h, 1Ah"
+
+[[rule]]
+id = "cpu-unknown"
+component = "cpu"
+status = "not_working"
+level = "Unsupported"
+note = "This processor is not on the project's list."
+source = "docs/HARDWARE.md"

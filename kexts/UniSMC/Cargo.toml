@@ -1,0 +1,12 @@
+[package]
+name = "unismc"
+version = "0.0.0"
+edition = "2024"
+license = "BSD-3-Clause"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+iokit-rs = { path = "../iokit-rs" }

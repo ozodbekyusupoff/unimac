@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["core", "boot", "prep"]
+# boot only builds for x86_64-unknown-uefi, so plain `cargo test` skips it.
+default-members = ["core", "prep"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "BSD-3-Clause"
+publish = false
+
+[workspace.dependencies]
+unimac-core = { path = "core" }
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true

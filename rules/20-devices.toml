@@ -1,0 +1,90 @@
+# Audio, network, storage, USB. Native IDs come from the Info.plist files of macOS 26.5 (25F71).
+
+[[rule]]
+id = "audio-hdmi"
+component = "audio"
+when = { class = ["0403"], pci = ["1002:aaf8", "1002:aaf0", "1002:abf8", "1002:ab20", "1002:aae0", "1002:ab38", "1002:ab28"] }
+status = "works"
+note = "HDMI / DisplayPort sound of an AMD card. Tahoe has a driver for it."
+source = "AppleGFXHDA.kext 540.1"
+
+[[rule]]
+id = "audio-codec"
+component = "audio"
+when = { codec = ["10ec:*", "14f1:*", "1106:*", "111d:*", "1013:*", "11d4:*", "8384:*"] }
+status = "not_working"
+note = "Analog sound. Apple removed AppleHDA from Tahoe; UniMac's own driver is planned for stage 6. A USB sound card avoids the problem."
+source = "No AppleHDA.kext in macOS 26.5; Dortania, Tahoe page"
+
+[[rule]]
+id = "ethernet-realtek-native"
+component = "ethernet"
+when = { class = ["0200"], pci = ["10ec:8124", "10ec:8125", "10ec:8126", "10ec:8127"] }
+status = "limited"
+note = "Realtek 2.5 Gigabit or faster. Tahoe lists this chip, but it is not confirmed yet on a PC."
+source = "AppleEthernetRL.kext: IOPCIMatch 0x812410ec&0xfffcffff"
+
+[[rule]]
+id = "ethernet-other"
+component = "ethernet"
+when = { class = ["0200"] }
+status = "not_working"
+note = "Tahoe has no driver for this network chip; UniMac's own driver is planned for stage 7. A USB network adapter can be used for installation."
+source = "ID is absent from IONetworkingFamily in macOS 26.5"
+
+[[rule]]
+id = "wifi-intel"
+component = "wifi"
+when = { class = ["0280"], pci = ["8086:*"] }
+status = "not_working"
+note = "Intel Wi-Fi. The driver is planned for stage 9."
+source = "No Intel Wi-Fi kext in macOS 26.5"
+
+[[rule]]
+id = "wifi-other"
+component = "wifi"
+when = { class = ["0280"] }
+status = "not_working"
+note = "Tahoe has no driver for this Wi-Fi card. Broadcom support is planned after Intel."
+source = "Tahoe has AppleBCMWLAN only for Apple's own modules"
+
+[[rule]]
+id = "bluetooth"
+component = "bluetooth"
+when = { usb_class = ["e00101"] }
+status = "not_working"
+note = "Bluetooth support is planned for stage 9."
+source = "docs/HARDWARE.md"
+
+[[rule]]
+id = "storage-nvme"
+component = "storage"
+when = { class = ["010802"] }
+status = "works"
+note = "NVMe drive. Tahoe has a driver for it."
+source = "IONVMeFamily.kext: IOPCIClassMatch 0x01080200"
+
+[[rule]]
+id = "storage-ahci"
+component = "storage"
+when = { class = ["010601"] }
+status = "works"
+note = "SATA in AHCI mode. Tahoe has a driver for it."
+source = "AppleAHCIPort.kext: IOPCIClassMatch 0x01060100"
+
+[[rule]]
+id = "storage-intel-raid"
+component = "storage"
+when = { class = ["0104"], pci = ["8086:*"] }
+status = "not_working"
+note = "The disk controller is in Intel RST / VMD mode. macOS will not see disks behind it."
+step = "In firmware setup, change the SATA or storage mode from RAID / Intel RST / VMD to AHCI. Windows may stop starting after that; prepare it first by enabling Safe Mode for one restart."
+source = "No RST/VMD kext in macOS 26.5; VMD IDs: linux/drivers/pci/controller/vmd.c"
+
+[[rule]]
+id = "usb-xhci"
+component = "usb"
+when = { class = ["0c0330"] }
+status = "limited"
+note = "USB 3 controller. Tahoe has a driver for it, but macOS allows 15 ports per controller; the automatic port map is planned for stage 7."
+source = "AppleUSBXHCIPCI.kext: IOPCIClassMatch 0x0c033000"
