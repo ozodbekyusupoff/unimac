@@ -9,6 +9,8 @@ mod hda;
 mod hfs;
 mod log;
 mod probe;
+mod protocols;
+mod start;
 
 use alloc::{string::String, vec::Vec};
 use core::time::Duration;
@@ -60,13 +62,23 @@ fn main() -> Status {
         }
         hfs::publish();
         apfs::start_drivers();
-        for (_, path) in apfs::find_boot_efi() {
+        let found = apfs::find_boot_efi();
+        for (_, path) in &found {
             info!("boot", "found {path}");
         }
         info!("done", "nothing more to do in this build");
-        uefi::println!("\nPress any key to restart.");
-        while read_key().is_none() {
-            boot::stall(Duration::from_millis(50));
+        uefi::println!("\nB - try to start macOS (experimental, will most likely hang), any other key - restart.");
+        let key = loop {
+            match read_key() {
+                Some(k) => break k,
+                None => boot::stall(Duration::from_millis(50)),
+            }
+        };
+        if let (Key::Printable(c), Some((volume, path))) = (key, found.first()) && matches!(char::from(c), 'b' | 'B') {
+            if let Err(e) = protocols::install_all(&protocols::IDENTITIES[usize::from(report.board.is_laptop())]).and_then(|()| start::boot_efi(*volume, path)) {
+                error!("start", "boot.efi returned: {}", e.status());
+            }
+            boot::stall(Duration::from_secs(10));
         }
     }
     runtime::reset(ResetType::COLD, Status::SUCCESS, None);
