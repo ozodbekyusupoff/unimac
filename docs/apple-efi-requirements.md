@@ -8,13 +8,25 @@ Checked 2026-12-12. Two sources:
 
 "Needed" below is our judgement from those sources. Stage 3 replaces it with results from QEMU.
 
+## 0. Results from QEMU (2026-12-13, Recovery 26.6.2, QEMU 11.1.4 without KVM)
+- Without our protocols `boot.efi` starts and stops with NOT_FOUND at its step `EB.G.ICM`.
+- With ConsoleControl, OSInfo, DevicePathPropertyDatabase, DataHub, AppleSecureBoot (policy off), UserInterfaceTheme and
+  AppleFramebufferInfo (`boot/src/protocols.rs`, installed together, so the minimum is unknown) it hands over to the kernel.
+- It also looks for AppleKeyMapAggregator, AppleRtcRam and EDB4A040-6D8A-11EC-8FAD-3E22FB93ADCF, and continues without them.
+- The kernel (Darwin 25.6.0) starts its drivers, mounts the RAM disk as root and runs `launchd`, without an SMC.
+  Then nothing more happens: the processors go idle, and with `-s` no shell appears. **The cause is not known.**
+- AMFI still reports an ACPI name as the model; whether later parts of the kernel see our SMBIOS names is not checked.
+- It needs PCLMULQDQ: corecrypto's self-test stops with an invalid instruction otherwise.
+- Not seen in QEMU because the emulated processor is a Penryn: MSR 0xE2, power management and time stamp problems of real
+  processors. The memory map problems in section 5 depend on the PC's firmware.
+
 ## 1. Finding and starting boot.efi
 | What | Source | State |
 |---|---|---|
 | APFS driver from the container | O `OcApfsLib` | Passes in QEMU |
 | `boot.efi` path on Preboot, Recovery, plain volumes | O `OcBootManagementLib` | Found on a plain volume in QEMU |
-| Reading `BaseSystem.dmg` as a RAM disk with its own device path | O `OcAppleDiskImageLib` | Not started |
-| Starting an image with the volume's device path and load options | B LoadedImage, DevicePath | Not started |
+| Reading `BaseSystem.dmg` as a RAM disk with its own device path | O `OcAppleDiskImageLib` | Passes in QEMU |
+| Starting an image with the volume's device path and load options | B LoadedImage, DevicePath | Passes in QEMU |
 
 ## 2. Protocols named in boot.efi
 Standard UEFI, provided by PC firmware: LoadedImage, DevicePath, BlockIo, DiskIo, SimpleFileSystem, GraphicsOutput, SimplePointer.

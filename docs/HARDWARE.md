@@ -16,6 +16,17 @@ The exact chips are in `rules/`. Differences from the first plan, found in macOS
 - "RX 6000" is not complete: some chips, such as the RX 6700 family, have no entry in Apple's drivers, so they are level D.
 - Intel 4th–6th gen processors with a supported AMD card are level A, because only their graphics driver is missing.
 
+## Laptops
+
+Laptops follow the same levels. What differs is handled by rules marked `laptop` in `rules/`:
+- A laptop with an NVIDIA chip uses the processor's Intel graphics for its own screen. The NVIDIA chip stays unused, and
+  ports wired to it stay dark.
+- Keyboard, touchpad, brightness keys, battery level, sleep and Wi-Fi each need a driver or a patch that does not exist
+  yet. Until then: USB keyboard and mouse, USB or supported wired network.
+
+First test laptop: Acer Aspire 7 A715-75G (Core i5-10300H, UHD 630, GTX 1650, 16 GB). By its processor it is level A.
+Its sound, network and touchpad chips are unknown until its report arrives.
+
 ## Minimum requirements
 
 | Requirement | Source |
@@ -23,7 +34,7 @@ The exact chips are in `rules/`. Differences from the first plan, found in macOS
 | 64-bit processor with AVX2 | CryptexFixup README: system libraries need AVX2 since macOS 13 |
 | UEFI firmware | Our loader is a UEFI application |
 | 8 GB of memory | Apple states no number. 8 GB is the least memory of any Intel Mac that gets Tahoe |
-| USB drive of 2 GB | Recovery image is 0.96 GB, the loader partition 0.5 GB |
+| USB drive of 2 GB or more | Recovery image is 0.96 GB, the loader partition 0.5 GB |
 | Wired Internet | Recovery downloads the system during installation |
 
 ## NVIDIA, honestly

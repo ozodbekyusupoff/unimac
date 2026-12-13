@@ -3,15 +3,16 @@
 A loader and a USB drive tool that aim to run **macOS Tahoe 26.x** on ordinary x86-64 PCs, without
 OpenCore or Clover.
 
-> **It cannot start macOS yet.** The current build checks a PC, makes a USB drive, and saves a hardware
-> report when the PC starts from that drive. There is no release. See [docs/STATUS.md](docs/STATUS.md).
+> **It cannot install macOS yet.** The current build checks a PC, makes a USB drive and saves a hardware report.
+> In QEMU it also starts the Tahoe Recovery kernel, but not yet the Recovery window; on a real PC this has not
+> been tried. There is no release. See [docs/STATUS.md](docs/STATUS.md).
 
 ## What exists
 
 | Part | What it does | Checked |
 |---|---|---|
-| `unimac-prep` | Window and command line: checks this PC, downloads Tahoe Recovery from Apple, verifies Apple's signature, writes the USB drive | Tests pass; drive images boot in QEMU. Not yet run on a Windows PC by hand |
-| `unimac-boot` | UEFI application: saves a hardware report, starts Apple's APFS driver, finds `boot.efi` | Passes in QEMU |
+| `unimac-prep` | Window and command line: checks this PC, downloads Tahoe Recovery from Apple once or takes a saved image, verifies Apple's signature, writes the USB drive | Tests pass; drive images boot in QEMU. Not yet run on a Windows PC by hand |
+| `unimac-boot` | UEFI application: saves a hardware report, unpacks the Recovery image, starts `boot.efi` and the kernel | Passes in QEMU |
 | `kexts/UniSMC` | Skeleton of the SMC emulator, Rust code behind a small C++ layer | Builds; never loaded by a kernel |
 | `rules/` | Data that says which hardware is supported and why | Tests pass |
 
@@ -35,7 +36,8 @@ Rust 1.100 or newer.
 cargo test                  # rules, parsers, drive writer
 cargo boot                  # target/x86_64-unknown-uefi/release/unimac-boot.efi
 cargo build -p unimac-prep --release     # needs the loader from the previous step
-tools/qemu-test.sh          # full path in QEMU
+tools/qemu-test.sh          # drive, loader and report in QEMU
+tools/qemu-macos.sh         # the macOS kernel in QEMU, see the comment in the file
 kexts/build.sh              # macOS with Xcode only
 ```
 

@@ -1,6 +1,6 @@
 # State of Tahoe on PCs
 
-Checked 2026-12-12. Check again before every stage.
+Checked 2026-12-13. Check again before every stage.
 
 ## Versions
 - Latest Tahoe is **26.7.3** (2026-11-09). Before it: 26.7.2 (10-26), 26.7.1 (09-28), 26.7 (09-14). Source: Apple security releases.
@@ -10,11 +10,15 @@ Checked 2026-12-12. Check again before every stage.
 ## Getting the image
 - `POST http://osrecovery.apple.com/InstallationPayload/RecoveryImage` with a Mac board ID returns an image and a signed
   chunk list. Protocol: `macrecovery.py` in OpenCorePkg. Asked on 2026-12-12 for the latest system: product 140-93589,
-  960,530,321 bytes, 92 chunks. The signature and the first chunk were checked; the whole image was not downloaded.
+  960,530,321 bytes, 92 chunks. The whole image was downloaded on 2026-12-13 and its signature is valid.
+- It contains **26.6.2 (25G83)**, not the newest 26.7.3. The volume is HFS+, zlib-compressed, 2,668,358,144 bytes unpacked.
+- `PlatformSupport.plist` lists the boards of the four Macs above and `VMM-x86_64`.
 
 ## What is inside
 Read from `Info.plist` files of macOS 26.5 (25F71) on an **Apple Silicon** Mac. These files are shared between
-architectures, but the list must be confirmed on an x86 image.
+architectures. The graphics and Ethernet rows were confirmed on 2026-12-13 in the x86 kernel collections of the Recovery
+image; HDMI sound identifiers were not found there, so that row still rests on 26.5. USB Ethernet drivers (CDC ECM/NCM,
+ASIX, Realtek 8153) are present.
 
 | Area | Present | Absent |
 |---|---|---|

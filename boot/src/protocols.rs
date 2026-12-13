@@ -4,17 +4,8 @@
 use crate::info;
 use alloc::{boxed::Box, vec::Vec};
 use core::{ffi::{c_char, c_void}, ptr, sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed}};
-use uefi::{Guid, Result, Status, boot, guid, proto::console::gop::GraphicsOutput};
-
-/// The Mac we present. The model decides which kernel paths and updates are used.
-pub struct Identity { pub model: &'static str, pub board: &'static str }
-
-/// AppleModels/DataBase in OpenCorePkg; all three are in Tahoe's PlatformSupport.plist.
-pub const IDENTITIES: [Identity; 3] = [
-    Identity { model: "iMac20,1", board: "Mac-CFF7D910A743CAAF" },
-    Identity { model: "MacBookPro16,1", board: "Mac-E1008331FDC96864" },
-    Identity { model: "MacPro7,1", board: "Mac-27AD2F918AE68F61" },
-];
+use unimac_core::smbios::{Mac, present};
+use uefi::{Guid, Result, Status, boot, guid, table::cfg::ConfigTableEntry, proto::console::gop::GraphicsOutput};
 
 fn install<T>(guid: Guid, protocol: T) -> Result {
     if boot::locate_handle_buffer(boot::SearchType::ByProtocol(&guid)).is_ok() {
@@ -133,7 +124,7 @@ extern "efiapi" fn hub_next(this: *const DataHub, count: *mut u64, _: *const c_v
 extern "efiapi" fn hub_register(_: *const DataHub, _: *const c_void, _: usize, _: u64, _: *const Guid) -> Status { Status::SUCCESS }
 extern "efiapi" fn hub_unregister(_: *const DataHub, _: *const c_void) -> Status { Status::NOT_FOUND }
 
-fn data_hub(id: &Identity) -> DataHub {
+fn data_hub(id: &Mac) -> DataHub {
     const MISC: Guid = guid!("772484b2-7482-4b91-9f9a-ad43f81c5881");
     const PROCESSOR: Guid = guid!("26fdeb7e-b8af-4ccf-aa97-02633ce48ca7");
     let mut h = DataHub { log: hub_log, next: hub_next, register: hub_register, unregister: hub_unregister, records: Vec::new() };
@@ -196,9 +187,41 @@ extern "efiapi" fn framebuffer_get(_: *const c_void, base: *mut u64, size: *mut 
     Status::SUCCESS
 }
 
+/// Replaces the firmware's SMBIOS tables with the same ones under the Mac's identity.
+fn smbios(id: &Mac) -> Result {
+    const ENTRY: usize = 0x20;
+    let (table, count) = present(&crate::probe::smbios_table().ok_or(Status::NOT_FOUND)?, id);
+    // Version 2 entry point: DSP0134 3.7, 5.2.1. Its addresses are 32 bits wide.
+    let pages = (ENTRY + table.len()).div_ceil(boot::PAGE_SIZE);
+    let p = boot::allocate_pages(boot::AllocateType::MaxAddress(u32::MAX.into()), boot::MemoryType::RESERVED, pages)?;
+    let mut e = [0u8; ENTRY];
+    e[..4].copy_from_slice(b"_SM_");
+    e[5..8].copy_from_slice(&[0x1f, 3, 2]);
+    let largest = table.len().min(u16::MAX.into()) as u16;
+    e[8..10].copy_from_slice(&largest.to_le_bytes());
+    e[0x10..0x15].copy_from_slice(b"_DMI_");
+    e[0x16..0x18].copy_from_slice(&u16::try_from(table.len()).map_err(|_| Status::BAD_BUFFER_SIZE)?.to_le_bytes());
+    e[0x18..0x1c].copy_from_slice(&(p.as_ptr() as u32 + ENTRY as u32).to_le_bytes());
+    e[0x1c..0x1e].copy_from_slice(&count.to_le_bytes());
+    e[0x1e] = 0x32;
+    let sum = |b: &[u8]| b.iter().fold(0u8, |a, b| a.wrapping_sub(*b));
+    e[0x15] = sum(&e[0x10..0x1f]);
+    e[4] = sum(&e[..0x1f]);
+    // SAFETY: the pages hold the entry point and the table, and stay reserved after boot services end.
+    unsafe {
+        ptr::copy_nonoverlapping(e.as_ptr(), p.as_ptr(), ENTRY);
+        ptr::copy_nonoverlapping(table.as_ptr(), p.as_ptr().add(ENTRY), table.len());
+        boot::install_configuration_table(&ConfigTableEntry::SMBIOS_GUID, p.as_ptr().cast())?;
+        // The version 3 entry still points at the old table. An error means there was none.
+        let _ = boot::install_configuration_table(&ConfigTableEntry::SMBIOS3_GUID, ptr::null());
+    }
+    Ok(())
+}
+
 /// Installs everything the firmware does not have.
-pub fn install_all(id: &Identity) -> Result {
+pub fn install_all(id: &Mac) -> Result {
     info!("start", "presenting {}", id.model);
+    smbios(id)?;
     install(guid!("f42f7782-012e-4c12-9956-49f94304f721"), ConsoleControl { get: console_get, set: console_set, lock: console_lock })?;
     install(guid!("c5c5da95-7d5c-45e6-b2f1-3fd52bb10077"), OsInfo { revision: 4, name: os_text, vendor: os_text, set_vtd: os_set_vtd, get_vtd: os_get_vtd, force_vtd: os_set_vtd })?;
     install(guid!("91bd12fe-f6c3-44fb-a5b7-5122ab303ae0"), Properties { revision: 0x10000, get: property_get, set: property_set, remove: property_remove, buffer: property_buffer })?;

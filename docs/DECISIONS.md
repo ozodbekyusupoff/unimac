@@ -42,3 +42,18 @@ Newest last. Each entry says what was chosen and why.
 
 ## Releases
 19. **No 0.x releases.** Version stays 0.0.0 until 1.0. Tester's request, 2026-12-12.
+
+## Image and first start of macOS
+20. **The downloaded image is kept in `Downloads/UniMac`** and reused without the network after its signature is checked.
+    The same two files on any drive can be chosen by hand. Tester's request, 2026-12-13.
+21. **`BaseSystem.dmg` is unpacked into memory by our own code** (`core/src/udif.rs`) and published as a RAM disk with the
+    layout of Apple's RAM disk driver, because the kernel reads the same memory again as its root disk. It needs about
+    1 GB for the image, so 4 GB of memory is the practical minimum.
+22. **Own small HFS+ reader** (`core/src/hfsplus.rs`). The Recovery image is HFS+, not APFS, and PC firmware cannot read it.
+23. **`boot-args` is written as a volatile variable.** Nothing of ours stays in the PC's NVRAM after a restart.
+    macOS itself may write variables there.
+24. **macOS starts only after pressing B**, after the report is saved.
+25. **SMBIOS is the PC's own table with the Mac's names**, not a new one: memory and processor entries stay true. Laptops
+    become MacBookPro16,1 and everything else iMac20,1. Serial numbers become "0" until we generate unique ones.
+26. **No `serial=3` by default.** It moves kernel messages from the screen to the serial port, and laptops have only the
+    screen. `UNIMAC\boot-args.txt` on the drive replaces the arguments.

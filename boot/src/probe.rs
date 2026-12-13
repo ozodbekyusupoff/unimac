@@ -49,7 +49,10 @@ pub fn collect() -> (Report, Dump) {
     });
     info!("cpu", "{}", r.cpu().brand);
 
-    board(&mut r);
+    match smbios_table() {
+        Some(t) => (r.board, r.memory_mib) = smbios::parse(&t),
+        None => r.problems.push("no SMBIOS table".into()),
+    }
     info!("smbios", "{} {}, {} MiB", r.board.board_vendor, r.board.board_product, r.memory_mib);
     tables(&mut r, &mut dump);
     info!("acpi", "{} tables", r.acpi.len());
@@ -84,7 +87,8 @@ fn config_table(guid: uefi::Guid) -> Option<u64> {
     system::with_config_table(|t| t.iter().find(|e| e.guid == guid).map(|e| e.address as u64))
 }
 
-fn board(r: &mut Report) {
+/// The raw SMBIOS structure table.
+pub fn smbios_table() -> Option<Vec<u8>> {
     // Entry points: DSP0134 3.7, 5.2.1 and 5.2.2.
     let (address, len) = if let Some(p) = config_table(ConfigTableEntry::SMBIOS3_GUID) {
         // SAFETY: the firmware published this entry point; version 3 is 0x18 bytes long.
@@ -95,12 +99,10 @@ fn board(r: &mut Report) {
         let e = unsafe { physical(p, 0x1f) };
         (u32_at(&e, 0x18), (u32_at(&e, 0x14) >> 16) as usize)
     } else {
-        r.problems.push("no SMBIOS table".into());
-        return;
+        return None;
     };
     // SAFETY: address and length come from the entry point.
-    let table = unsafe { physical(address, len) };
-    (r.board, r.memory_mib) = smbios::parse(&table);
+    Some(unsafe { physical(address, len) })
 }
 
 /// Reads a complete ACPI table at a physical address.

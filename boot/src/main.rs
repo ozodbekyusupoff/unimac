@@ -15,7 +15,7 @@ mod start;
 use alloc::{string::String, vec::Vec};
 use core::time::Duration;
 use uefi::{Status, boot, entry, helpers, proto::console::text::{Key, ScanCode}, runtime::{self, ResetType}, system};
-use unimac_core::{report::Report, rules::{RuleSet, Verdict}};
+use unimac_core::{report::Report, rules::{RuleSet, Verdict}, smbios::{DESKTOP, LAPTOP}};
 
 const WAIT_SECONDS: u32 = 10;
 
@@ -46,7 +46,7 @@ fn main() -> Status {
         }
         Err(e) => error!("rules", "{e}"),
     }
-    info!("boot", "this build cannot start macOS yet; it only saves a hardware report");
+    info!("boot", "saving a hardware report; starting macOS is experimental");
 
     uefi::println!("\nP - save the report now, Esc - restart without saving. Saving in {WAIT_SECONDS} s.");
     if ask() {
@@ -66,8 +66,8 @@ fn main() -> Status {
         for (_, path) in &found {
             info!("boot", "found {path}");
         }
-        info!("done", "nothing more to do in this build");
-        uefi::println!("\nB - try to start macOS (experimental, will most likely hang), any other key - restart.");
+        info!("done", "report finished");
+        uefi::println!("\nB - try to start macOS Recovery (experimental, expect a hang or a restart), any other key - restart.");
         let key = loop {
             match read_key() {
                 Some(k) => break k,
@@ -75,7 +75,7 @@ fn main() -> Status {
             }
         };
         if let (Key::Printable(c), Some((volume, path))) = (key, found.first()) && matches!(char::from(c), 'b' | 'B') {
-            if let Err(e) = protocols::install_all(&protocols::IDENTITIES[usize::from(report.board.is_laptop())]).and_then(|()| start::boot_efi(*volume, path)) {
+            if let Err(e) = protocols::install_all(if report.board.is_laptop() { &LAPTOP } else { &DESKTOP }).and_then(|()| start::boot_efi(*volume, path)) {
                 error!("start", "boot.efi returned: {}", e.status());
             }
             boot::stall(Duration::from_secs(10));

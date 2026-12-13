@@ -109,7 +109,12 @@ fn smbios_board_and_memory() {
     assert!(!format!("{b:?}").contains("SERIAL"));
     for n in 0..t.len() {
         smbios::parse(&t[..n]); // truncated tables must not panic
+        smbios::present(&t[..n], &smbios::LAPTOP);
     }
+    let (mac, count) = smbios::present(&t, &smbios::LAPTOP);
+    let (b, mem) = smbios::parse(&mac);
+    assert_eq!((b.system_vendor.as_str(), b.system_product.as_str(), mem, count), ("Apple Inc.", "MacBookPro16,1", 32768, 5));
+    assert!(b.is_laptop());
 }
 
 #[test]

@@ -13,6 +13,7 @@ Current stage and blockers: `docs/STATUS.md`. Read it first, update it last.
 ## Commands
 - `cargo test`, `cargo boot`, `tools/qemu-test.sh` (OVMF), `kexts/build.sh` (macOS + Xcode + `rust-src`).
 - APFS path: `tools/make-apfs-test.py`, then `UNIMAC_DISK=$PWD/target/apfs-test.img tools/qemu-test.sh`.
+- macOS kernel in QEMU: `UNIMAC_IMAGE=target/recovery/BaseSystem.dmg tools/qemu-test.sh`, then `tools/qemu-macos.sh`.
 - `cargo test -p unimac-prep -- --ignored` talks to Apple's server.
 
 ## Rules
