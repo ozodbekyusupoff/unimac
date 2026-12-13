@@ -38,6 +38,26 @@ note = "Tahoe has no driver for this exact AMD chip (RX 7000/9000, RX 6700 and t
 source = "ID is absent from all AMD kexts of macOS 26.5"
 
 [[rule]]
+id = "gpu-intel-kbl-laptop"
+component = "gpu"
+when = { laptop = true, class = ["03"], pci = ["8086:5916", "8086:591b", "8086:591c", "8086:591e", "8086:5926", "8086:5927", "8086:5923"] }
+status = "works"
+level = "A"
+note = "Intel 7th generation graphics. Tahoe has a driver for it, and the laptop's own screen can use it."
+source = "AppleIntelKBLGraphics.kext 24.0.5; platform id: Dortania, Kaby Lake laptop"
+actions = { smbios = "MacBookPro16,1", properties = { "AAPL,ig-platform-id" = "00001b59" } }
+
+[[rule]]
+id = "gpu-intel-aml-laptop"
+component = "gpu"
+when = { laptop = true, class = ["03"], pci = ["8086:87c0"] }
+status = "works"
+level = "A"
+note = "Intel 7th generation graphics. Tahoe has a driver for it, and the laptop's own screen can use it."
+source = "AppleIntelKBLGraphics.kext 24.0.5; platform id: Dortania, Kaby Lake laptop"
+actions = { smbios = "MacBookPro16,1", properties = { "AAPL,ig-platform-id" = "0000c087" } }
+
+[[rule]]
 id = "gpu-intel-kbl"
 component = "gpu"
 when = { class = ["03"], pci = ["8086:5912", "8086:5916", "8086:591b", "8086:591c", "8086:591e", "8086:5926", "8086:5927", "8086:5923", "8086:87c0"] }
@@ -46,6 +66,16 @@ level = "A"
 note = "Intel 7th generation graphics. Tahoe has a driver for it."
 source = "AppleIntelKBLGraphics.kext 24.0.5; platform id: Dortania, Kaby Lake desktop"
 actions = { smbios = "iMac20,1", properties = { "AAPL,ig-platform-id" = "00001259" } }
+
+[[rule]]
+id = "gpu-intel-cfl-laptop"
+component = "gpu"
+when = { laptop = true, class = ["03"], pci = ["8086:3e9b", "8086:3ea5", "8086:3ea6", "8086:3e92", "8086:3e91", "8086:3e98", "8086:9bc8", "8086:9bc5", "8086:9bc4"] }
+status = "works"
+level = "A"
+note = "Intel 8th to 10th generation graphics. Tahoe has a driver for it, and the laptop's own screen can use it."
+source = "AppleIntelCFLGraphicsFramebuffer.kext 24.0.5; platform id and model: Dortania, Coffee Lake Plus and Comet Lake laptop"
+actions = { smbios = "MacBookPro16,1", properties = { "AAPL,ig-platform-id" = "0900a53e" } }
 
 [[rule]]
 id = "gpu-intel-cfl"
@@ -92,6 +122,15 @@ status = "no_acceleration"
 level = "D"
 note = "Tahoe has no driver for this exact Intel graphics chip. The desktop will be slow."
 source = "ID is absent from all Intel graphics kexts of macOS 26.5"
+
+[[rule]]
+id = "gpu-nvidia-laptop"
+component = "gpu"
+when = { laptop = true, class = ["03"], pci = ["10de:*"] }
+status = "no_acceleration"
+level = "D"
+note = "NVIDIA. Tahoe has no driver for it. If the laptop also has Intel graphics, macOS will use that. An HDMI or USB-C port wired to the NVIDIA chip will stay dark."
+source = "No NVIDIA kext in macOS 26.5"
 
 [[rule]]
 id = "gpu-nvidia"

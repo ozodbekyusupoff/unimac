@@ -4,7 +4,9 @@ extern crate alloc;
 
 mod apfs;
 mod disk;
+mod dmg;
 mod hda;
+mod hfs;
 mod log;
 mod probe;
 
@@ -51,6 +53,12 @@ fn main() -> Status {
             Err(e) => error!("saved", "cannot write the report: {}", e.status()),
         }
         // After the report: a driver from a damaged disk may hang, and the report must survive that.
+        match dmg::open() {
+            Ok(Some(_)) => {}
+            Ok(None) => info!("dmg", "no macOS image on this drive"),
+            Err(e) => error!("dmg", "cannot open BaseSystem.dmg: {}", e.status()),
+        }
+        hfs::publish();
         apfs::start_drivers();
         for (_, path) in apfs::find_boot_efi() {
             info!("boot", "found {path}");

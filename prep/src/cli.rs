@@ -9,7 +9,7 @@ const HELP: &str = "UniMac preparation tool
   unimac-prep check [--save FILE]              check this computer
   unimac-prep evaluate FILE                    check a saved report
   unimac-prep drives                           list USB drives that can be used
-  unimac-prep download DIR                     download Tahoe Recovery from Apple
+  unimac-prep download [DIR]                   download Tahoe Recovery from Apple once; later runs reuse it
   unimac-prep verify BaseSystem.dmg            check Apple's signature
   unimac-prep create --drive PATH [--image DMG] [--unverified] --erase
   unimac-prep create --disk-image FILE --size MIB [--image DMG] [--unverified]";
@@ -31,7 +31,10 @@ pub fn run(args: &[String]) -> Result<()> {
             Err(e) => return fail(e.to_string()),
         },
         ("drives", _) => hw::usb_drives()?.iter().for_each(|d| println!("{}  {}", d.path, d.label())),
-        ("download", Some(dir)) => println!("{}", with_progress(&job, || image::download(Path::new(dir), &job))?.display()),
+        ("download", dir) => {
+            let dir = dir.map_or_else(image::library, PathBuf::from);
+            println!("{}", with_progress(&job, || image::obtain(&dir, &job))?.display());
+        }
         ("verify", Some(p)) => {
             let Some(list) = image::chunklist_for(Path::new(p)) else { return fail("no BaseSystem.chunklist next to the image") };
             with_progress(&job, || image::verify(Path::new(p), &list, &job))?;

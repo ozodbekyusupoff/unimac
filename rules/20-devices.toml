@@ -88,3 +88,11 @@ when = { class = ["0c0330"] }
 status = "limited"
 note = "USB 3 controller. Tahoe has a driver for it, but macOS allows 15 ports per controller; the automatic port map is planned for stage 7."
 source = "AppleUSBXHCIPCI.kext: IOPCIClassMatch 0x0c033000"
+
+[[rule]]
+id = "laptop-parts"
+component = "laptop"
+when = { laptop = true }
+status = "not_working"
+note = "Touchpad, battery level, brightness and sleep are planned for stage 11. Keep a USB mouse and the charger connected for the first tests."
+source = "docs/STATUS.md"

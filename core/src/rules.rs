@@ -8,7 +8,7 @@ pub enum Level { A, B, C, D, E, Unsupported }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Component { Firmware, Memory, Cpu, Gpu, Audio, Ethernet, Wifi, Bluetooth, Storage, Usb }
+pub enum Component { Firmware, Memory, Cpu, Gpu, Audio, Ethernet, Wifi, Bluetooth, Storage, Usb, Laptop }
 
 impl Component {
     pub fn name(self) -> &'static str {
@@ -23,6 +23,7 @@ impl Component {
             Self::Bluetooth => "Bluetooth",
             Self::Storage => "Storage",
             Self::Usb => "USB",
+            Self::Laptop => "Laptop parts",
         }
     }
 }
@@ -230,6 +231,7 @@ impl RuleSet {
                     Component::Cpu => cpu.brand.clone(),
                     Component::Memory => format!("{} GB", r.memory_mib.div_ceil(1024)),
                     Component::Firmware => format!("{} {}", r.firmware.vendor, r.firmware.revision).trim().into(),
+                    Component::Laptop => format!("{} {}", r.board.system_vendor, r.board.system_product).trim().into(),
                     _ => String::new(),
                 });
             }

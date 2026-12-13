@@ -12,14 +12,17 @@ for code in /opt/homebrew/share/qemu/edk2-x86_64-code.fd /usr/local/share/qemu/e
 cargo boot
 cargo build --release -p unimac-prep
 img=$work/usb.img
-target/release/unimac-prep create --disk-image "$img" --size 600
+# Optional macOS image: UNIMAC_IMAGE=target/recovery/BaseSystem.dmg (from unimac-prep download target/recovery).
+size=600; image=(); memory=1024
+[ -n "${UNIMAC_IMAGE:-}" ] && { size=1600; image=(--image "$UNIMAC_IMAGE"); memory=4096; }
+target/release/unimac-prep create --disk-image "$img" --size $size ${image[@]+"${image[@]}"}
 part="$img@@1M" # the loader partition starts at 1 MiB
 
 # Optional second disk, for example from tools/make-apfs-test.py.
 extra=(); [ -n "${UNIMAC_DISK:-}" ] && extra=(-drive "file=$UNIMAC_DISK,format=raw,if=ide,snapshot=on")
 
 accel=tcg; [ -w /dev/kvm ] && accel=kvm
-qemu-system-x86_64 -machine q35,accel=$accel -cpu max -smp 2 -m 1024 -display none -no-reboot \
+qemu-system-x86_64 -machine q35,accel=$accel -cpu max -smp 2 -m $memory -display none -no-reboot \
   -drive if=pflash,format=raw,readonly=on,file="$code" \
   -drive if=none,id=usb,format=raw,file="$img" -device qemu-xhci -device usb-storage,drive=usb,bootindex=0 \
   -audiodev none,id=a -device intel-hda -device hda-duplex,audiodev=a \
@@ -27,7 +30,7 @@ qemu-system-x86_64 -machine q35,accel=$accel -cpu max -smp 2 -m 1024 -display no
   -serial file:"$work/serial.log" &
 pid=$!; trap 'kill $pid 2>/dev/null || true' EXIT
 
-for _ in $(seq 180); do
+for _ in $(seq "${UNIMAC_SECONDS:-180}"); do
   grep -qa "\[done\]" "$work/serial.log" 2>/dev/null && break
   kill -0 $pid 2>/dev/null || break
   sleep 1

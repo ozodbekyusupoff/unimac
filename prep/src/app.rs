@@ -14,7 +14,7 @@ const DOWNLOAD_SIZE: u64 = 1 << 30;
 enum Choice { Download, File, ProbeOnly }
 #[derive(PartialEq, Clone, Copy)]
 enum Ask { Nothing, Unverified, Erase }
-enum Outcome { Done, Failed(String) }
+enum Outcome { Done, Saved, Failed(String) }
 
 struct App {
     report: Option<Report>,
@@ -26,6 +26,8 @@ struct App {
     this_computer: Option<Report>,
     choice: Choice,
     file: Option<PathBuf>,
+    /// Recovery image from an earlier download.
+    saved: Option<PathBuf>,
     drives: Vec<Disk>,
     drive: usize,
     ask: Ask,
@@ -53,7 +55,7 @@ impl App {
         });
         let mut app = Self {
             report: None, verdict: None, other: None, problem: None, checking: Some(rx), this_computer: None,
-            choice: Choice::ProbeOnly, file: None, drives: Vec::new(), drive: 0, ask: Ask::Nothing, running: None, outcome: None,
+            choice: Choice::ProbeOnly, file: None, saved: None, drives: Vec::new(), drive: 0, ask: Ask::Nothing, running: None, outcome: None,
         };
         app.refresh();
         app
@@ -61,6 +63,7 @@ impl App {
 
     fn refresh(&mut self) {
         self.drive = 0;
+        self.saved = image::saved(&image::library());
         self.drives = hw::usb_drives().unwrap_or_else(|e| {
             log(&format!("drives: {e}"));
             self.problem = Some(e.to_string());
@@ -100,13 +103,19 @@ impl App {
         self.plan().needed().unwrap_or(0) + if self.choice == Choice::Download { DOWNLOAD_SIZE } else { 0 }
     }
 
-    fn start(&mut self, ctx: &egui::Context) {
+    /// Without a drive it only downloads the image.
+    fn start(&mut self, ctx: &egui::Context, disk: Option<Disk>) {
         let (job, (tx, rx)) = (Arc::new(Job::default()), mpsc::channel());
-        let (disk, plan, download) = (self.drives[self.drive].clone(), self.plan(), self.choice == Choice::Download);
+        let (plan, download) = (self.plan(), self.choice == Choice::Download);
         let (worker, ctx) = (job.clone(), ctx.clone());
         thread::spawn(move || {
-            let outcome = match create(&disk, plan, download, &worker) {
-                Ok(()) => Outcome::Done,
+            let result = match &disk {
+                Some(d) => create(d, plan, download, &worker).map(|()| Outcome::Done),
+                None => image::obtain(&image::library(), &worker).map(|_| Outcome::Saved),
+            };
+            let outcome = match result {
+                Ok(o) => o,
+                Err(e) if disk.is_none() => Outcome::Failed(tf("failed", e)),
                 Err(e) => {
                     log(&format!("error: {e}"));
                     let state = t(if worker.erased.load(Ordering::Relaxed) { "drive_left_empty" } else { "drive_untouched" });
@@ -184,7 +193,16 @@ impl App {
 
     fn image(&mut self, ui: &mut egui::Ui) {
         ui.heading(t("image"));
-        ui.radio_value(&mut self.choice, Choice::Download, t("image_download"));
+        ui.horizontal_wrapped(|ui| {
+            ui.radio_value(&mut self.choice, Choice::Download, t(if self.saved.is_some() { "image_saved" } else { "image_download" }));
+            if self.saved.is_none() && ui.button(t("image_download_only")).clicked() {
+                let ctx = ui.ctx().clone();
+                self.start(&ctx, None);
+            }
+        });
+        if let Some(p) = &self.saved {
+            ui.indent("saved", |ui| ui.label(RichText::new(p.display().to_string()).small()));
+        }
         ui.horizontal(|ui| {
             ui.radio_value(&mut self.choice, Choice::File, t("image_file"));
             if self.choice == Choice::File {
@@ -238,6 +256,7 @@ impl App {
                 ui.colored_label(GREEN, RichText::new(t("done")).strong());
                 for k in ["next_1", "next_2", "next_3"] { ui.label(t(k)); }
             }
+            Some(Outcome::Saved) => { ui.colored_label(GREEN, tf("image_saved_to", image::library().display())); }
             Some(Outcome::Failed(m)) => { ui.colored_label(RED, m); }
             None => {}
         }
@@ -277,7 +296,7 @@ impl App {
         }
         match (answer, self.ask) {
             (Some(true), Ask::Unverified) => self.ask = Ask::Erase,
-            (Some(true), _) => { self.ask = Ask::Nothing; self.start(ctx); }
+            (Some(true), _) => { let disk = disk.clone(); self.ask = Ask::Nothing; self.start(ctx, Some(disk)); }
             (Some(false), _) => self.ask = Ask::Nothing,
             (None, _) => {}
         }
@@ -306,7 +325,7 @@ impl eframe::App for App {
 
 fn create(disk: &Disk, mut plan: Plan, download: bool, job: &Job) -> Result<()> {
     if download {
-        plan.image = Some(image::download(&std::env::temp_dir().join("unimac-tahoe"), job)?);
+        plan.image = Some(image::obtain(&image::library(), job)?);
     } else if let Some(p) = &plan.image && let Some(list) = image::chunklist_for(p) {
         image::verify(p, &list, job)?;
     }

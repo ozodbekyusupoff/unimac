@@ -8,7 +8,7 @@ use uefi::boot::{LoadImageSource, OpenProtocolAttributes, OpenProtocolParams, Sc
 use uefi::proto::{device_path::DevicePath, media::{block::BlockIO, file::{File, FileAttribute, FileMode}, fs::SimpleFileSystem}};
 use unimac_core::apfs;
 
-fn read(io: &mut BlockIO, offset: u64, len: usize) -> Result<Vec<u8>> {
+pub fn read(io: &mut BlockIO, offset: u64, len: usize) -> Result<Vec<u8>> {
     let (id, size) = (io.media().media_id(), io.media().block_size() as u64);
     if !offset.is_multiple_of(size) || io.media().io_align() > 4096 {
         return Err(Status::UNSUPPORTED.into());
@@ -27,7 +27,7 @@ fn read(io: &mut BlockIO, offset: u64, len: usize) -> Result<Vec<u8>> {
     }
 }
 
-fn open<P: uefi::proto::ProtocolPointer + ?Sized>(handle: Handle) -> Result<ScopedProtocol<P>> {
+pub fn open<P: uefi::proto::ProtocolPointer + ?Sized>(handle: Handle) -> Result<ScopedProtocol<P>> {
     // SAFETY: nothing is unloaded while the protocol is in use, and firmware keeps its own driver attached.
     unsafe { boot::open_protocol(OpenProtocolParams { handle, agent: boot::image_handle(), controller: None }, OpenProtocolAttributes::GetProtocol) }
 }

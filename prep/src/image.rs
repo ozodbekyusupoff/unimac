@@ -125,8 +125,32 @@ fn query(agent: &ureq::Agent) -> Result<Remote> {
     Ok(remote)
 }
 
+/// Where downloaded images are kept, so one download serves every drive: easy to find and to copy to another PC.
+pub fn library() -> PathBuf {
+    std::env::home_dir().unwrap_or_else(std::env::temp_dir).join("Downloads").join("UniMac")
+}
+
+/// A finished download in `dir`. Only the size is compared here; `obtain` checks the contents.
+pub fn saved(dir: &Path) -> Option<PathBuf> {
+    let dmg = dir.join("BaseSystem.dmg");
+    let chunks = parse_chunklist(&fs::read(chunklist_for(&dmg)?).ok()?).ok()?;
+    (dmg.metadata().ok()?.len() == total(&chunks)).then_some(dmg)
+}
+
+/// The saved image when it is intact, without any network access; otherwise downloads or repairs it.
+pub fn obtain(dir: &Path, job: &Job) -> Result<PathBuf> {
+    if let Some(dmg) = saved(dir) {
+        match verify(&dmg, &dmg.with_extension("chunklist"), job) {
+            Ok(()) => return Ok(dmg),
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Err(e) => log(&format!("saved image: {e}; downloading the damaged part again")),
+        }
+    }
+    download(dir, job)
+}
+
 /// Downloads BaseSystem.dmg and its chunklist to `dir`. Everything already there and correct is kept.
-pub fn download(dir: &Path, job: &Job) -> Result<PathBuf> {
+fn download(dir: &Path, job: &Job) -> Result<PathBuf> {
     fs::create_dir_all(dir)?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(30))).timeout_recv_response(Some(Duration::from_secs(60))).build().into();
@@ -212,6 +236,17 @@ mod tests {
         list.extend([0; 36 + 256]);
         let e = parse_chunklist(&list).unwrap_err().to_string();
         assert!(e.contains("not signed by Apple"), "{e}");
+    }
+
+    #[test]
+    fn half_finished_downloads_are_not_taken_as_saved() {
+        let dir = std::env::temp_dir().join(format!("unimac-saved-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("BaseSystem.dmg"), b"part").unwrap();
+        assert!(saved(&dir).is_none(), "no chunklist yet");
+        fs::write(dir.join("BaseSystem.chunklist"), b"not signed").unwrap();
+        assert!(saved(&dir).is_none(), "bad chunklist");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     /// Needs the network: `cargo test -- --ignored`. Checks the live protocol and Apple's signature.

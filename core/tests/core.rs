@@ -1,5 +1,5 @@
 use std::{fs, path::Path};
-use unimac_core::{acpi, apfs, cpuid::{self, Cpu}, report::*, rules::*, smbios};
+use unimac_core::{acpi, apfs, cpuid::{self, Cpu}, hfsplus::{Hfs, Volume}, report::*, rules::*, smbios, udif};
 
 fn repo(p: &str) -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(p)
@@ -168,5 +168,113 @@ fn apfs_jumpstart_record() {
         bad[o..o + 4].copy_from_slice(&v.to_le_bytes());
         seal(&mut bad);
         assert_eq!(apfs::driver(&bad), None);
+    }
+}
+
+/// Intel 10th generation laptop with a GTX 1650: the Intel graphics decide, with laptop settings.
+#[test]
+fn laptops_use_intel_graphics_and_their_own_settings() {
+    let mut r = pc("GenuineIntel", 0x000a0652, true, &[(0x8086, 0x9bc4, 0x030000), (0x10de, 0x1f91, 0x030000)]);
+    let gpu = |r: &Report| rules().evaluate(r).findings.into_iter().filter(|f| f.component == Component::Gpu).map(|f| f.rule).collect::<Vec<_>>();
+    assert_eq!(gpu(&r), ["gpu-intel-cfl", "gpu-nvidia"]);
+    r.board.chassis = 10;
+    assert_eq!(gpu(&r), ["gpu-intel-cfl-laptop", "gpu-nvidia-laptop"]);
+    let v = rules().evaluate(&r);
+    assert_eq!(v.level, Level::A);
+    assert!(v.findings.iter().any(|f| f.component == Component::Laptop));
+}
+
+/// Reads a real image: UNIMAC_DMG=path cargo test -p unimac-core -- --ignored
+#[test]
+#[ignore]
+fn real_disk_image_is_complete() {
+    let file = fs::read(std::env::var("UNIMAC_DMG").unwrap()).unwrap();
+    let len = file.len() as u64;
+    let t = udif::trailer(&file[file.len() - udif::TRAILER..], len).unwrap();
+    let xml = std::str::from_utf8(&file[t.xml as usize..][..t.xml_len]).unwrap();
+    let chunks = udif::chunks(xml, &t, len).unwrap();
+    println!("{} sectors, {} chunks, largest {:?}", t.sectors, chunks.len(), chunks.iter().map(|c| c.sectors).max());
+}
+
+#[test]
+fn disk_image_tables_are_checked() {
+    let be = |b: &mut Vec<u8>, o: usize, v: u64| b[o..o + 8].copy_from_slice(&v.to_be_bytes());
+    let mut k = vec![0u8; 512];
+    k[..4].copy_from_slice(b"koly");
+    for (o, v) in [(216, 100), (224, 50), (492, 3)] { be(&mut k, o, v); }
+    let t = udif::trailer(&k, 1000).unwrap();
+    assert_eq!(udif::trailer(&k, 120), None, "property list past the end of the file");
+
+    // Two chunks: two zero sectors, then one raw sector at offset 40 of the file.
+    let table = |raw_len: u64| {
+        let mut m = vec![0u8; 204 + 80];
+        m[..4].copy_from_slice(b"mish");
+        m[203] = 2;
+        be(&mut m, 204 + 16, 2);
+        m[247] = 1;
+        for (o, v) in [(244 + 8, 2), (244 + 16, 1), (244 + 24, 40), (244 + 32, raw_len)] { be(&mut m, o, v); }
+        const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let text: String = m.chunks(3).flat_map(|c| {
+            let n = c.iter().chain([&0, &0]).take(3).fold(0u32, |a, b| a << 8 | *b as u32);
+            (0..4).map(move |i| if i <= c.len() { A[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' })
+        }).collect();
+        format!("<key>blkx</key><array><dict><data>\n{text}\n</data></dict></array>")
+    };
+    let c = udif::chunks(&table(512), &t, 1000).unwrap();
+    assert_eq!((c.len(), c[1].offset, c[1].kind), (2, 40, udif::Kind::Raw));
+    assert!(udif::chunks(&table(500), &t, 1000).is_none(), "raw chunk of the wrong size");
+    assert!(udif::chunks(&table(512), &t, 300).is_none(), "data past the end of the file");
+}
+
+struct Slice(Vec<u8>);
+impl Volume for Slice {
+    fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> Option<()> {
+        buf.copy_from_slice(self.0.get(offset as usize..)?.get(..buf.len())?);
+        Some(())
+    }
+}
+
+/// Smallest possible volume: 512-byte blocks, a catalog with a header node and one leaf.
+#[test]
+fn hfsplus_reads_files_and_survives_damage() {
+    let mut v = vec![0u8; 512 * 20];
+    let put = |v: &mut Vec<u8>, o: usize, b: &[u8]| v[o..o + b.len()].copy_from_slice(b);
+    let h = 1024;
+    put(&mut v, h, b"H+");
+    for (o, x) in [(40, 512u32), (44, 20), (272 + 4, 1024), (272 + 16, 4), (272 + 20, 2)] { put(&mut v, h + o, &x.to_be_bytes()); }
+    let (head, leaf) = (4 * 512, 5 * 512);
+    put(&mut v, head + 16, &1u32.to_be_bytes());
+    put(&mut v, head + 32, &512u16.to_be_bytes());
+    // One file "a.txt" in the root: 5 bytes in block 10.
+    put(&mut v, leaf + 8, &[0xff]);
+    put(&mut v, leaf + 10, &1u16.to_be_bytes());
+    let name: Vec<u8> = "a.txt".encode_utf16().flat_map(u16::to_be_bytes).collect();
+    put(&mut v, leaf + 14, &16u16.to_be_bytes());
+    put(&mut v, leaf + 16, &2u32.to_be_bytes());
+    put(&mut v, leaf + 20, &5u16.to_be_bytes());
+    put(&mut v, leaf + 22, &name);
+    let rec = leaf + 14 + 18;
+    put(&mut v, rec, &2u16.to_be_bytes());
+    for (o, x) in [(8, 20u32), (88 + 4, 5), (88 + 16, 10), (88 + 20, 1)] { put(&mut v, rec + o, &x.to_be_bytes()); }
+    put(&mut v, leaf + 510, &14u16.to_be_bytes());
+    put(&mut v, leaf + 508, &(14u16 + 18 + 248).to_be_bytes());
+    put(&mut v, 5120, b"hello");
+
+    let mut fs = Hfs::open(Slice(v.clone())).unwrap();
+    let e = fs.lookup("\\A.TXT").unwrap();
+    let mut buf = [0; 9];
+    assert_eq!((fs.read(&e.data, 0, &mut buf), &buf[..5]), (Some(5), &b"hello"[..]));
+    assert_eq!(fs.read(&e.data, 5, &mut buf), Some(0));
+    assert!(fs.lookup("\\b").is_none() && fs.lookup("\\a.txt\\b").is_none());
+
+    // Any damaged byte may give an error, but never a panic or an endless loop.
+    for i in (1024..1536).chain(head..head + 512).chain(leaf..leaf + 512) {
+        for x in [0x00, 0x7f, 0xff] {
+            let mut bad = v.clone();
+            bad[i] = x;
+            if let Some(mut fs) = Hfs::open(Slice(bad)) && let Some(e) = fs.lookup("\\a.txt") {
+                let _ = fs.read(&e.data, 0, &mut buf);
+            }
+        }
     }
 }

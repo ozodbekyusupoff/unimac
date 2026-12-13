@@ -4,9 +4,11 @@ extern crate alloc;
 pub mod acpi;
 pub mod apfs;
 pub mod cpuid;
+pub mod hfsplus;
 pub mod report;
 pub mod rules;
 pub mod smbios;
+pub mod udif;
 
 /// Little-endian reads that return `None` past the end: firmware tables are untrusted input.
 pub(crate) fn u16_at(b: &[u8], o: usize) -> Option<u16> {
