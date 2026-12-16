@@ -25,7 +25,7 @@ Current stage and blockers: `docs/STATUS.md`. Read it first, update it last.
 - Only removable USB drives may be listed for writing. Never internal or system disks.
 - Reports hold no serial numbers, UUIDs, MAC addresses or product keys. The repository is public.
 - Do not copy code without a compatible licence; record the decision in `docs/DECISIONS.md`.
-- No 0.x releases. 1.0 only after the criteria in `docs/STATUS.md` are confirmed on real hardware.
+- No 0.x releases; previews are tags `preview-YYYY-MM-DD`, published by CI. 1.0 only after the criteria in `docs/STATUS.md` are confirmed on real hardware.
 
 ## Docs
 `docs/DECISIONS.md`, `docs/HARDWARE.md`, `docs/PROBE.md`, `docs/apple-efi-requirements.md`, `docs/research/`.

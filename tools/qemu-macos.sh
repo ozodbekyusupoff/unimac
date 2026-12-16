@@ -22,7 +22,7 @@ qemu-system-x86_64 -machine q35 -nodefaults -vga std -accel tcg,thread=multi,tb-
   -monitor unix:"$mon",server,nowait -serial file:$work/macos.log &
 pid=$!; trap 'kill $pid 2>/dev/null || true' EXIT
 for _ in $(seq 120); do grep -qa '\[done\]' $work/macos.log 2>/dev/null && break; sleep 1; done
-sleep 2; echo 'sendkey b' | nc -w1 -U "$mon" >/dev/null
+sleep 4; echo 'sendkey 2' | nc -w1 -U "$mon" >/dev/null
 for _ in $(seq "${1:-240}"); do kill -0 $pid 2>/dev/null || break; sleep 1; done
 echo "screendump $work/macos.ppm" | nc -w2 -U "$mon" >/dev/null || true
 grep -aE 'Darwin Kernel Version|BSD root|launchd|^panic' $work/macos.log

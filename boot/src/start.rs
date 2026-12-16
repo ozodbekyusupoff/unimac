@@ -6,14 +6,12 @@ use uefi::proto::{BootPolicy, device_path::{DevicePath, build}};
 
 /// gAppleBootVariableGuid in OpenCorePkg.dec.
 const APPLE_BOOT: VariableVendor = VariableVendor(guid!("7c436110-ab2a-4bbb-a880-fe41995c9f82"));
-/// -v: text instead of the logo. keepsyms=1: names in a panic. debug=0x100: a panic stays on the screen.
-/// UNIMAC\\boot-args.txt on the drive replaces these.
-const BOOT_ARGS: &str = "-v keepsyms=1 debug=0x100";
-
-pub fn boot_efi(volume: Handle, path: &str) -> Result {
+/// `args`: kernel arguments from the menu; UNIMAC\boot-args.txt on the drive replaces them.
+/// keepsyms=1 puts names in a panic, debug=0x100 keeps a panic on the screen.
+pub fn boot_efi(volume: Handle, path: &str, args: &str) -> Result {
     let custom = crate::disk::root().and_then(|mut r| crate::disk::read_all(&mut r, "UNIMAC", "boot-args.txt")).ok()
         .and_then(|f| f.into_iter().next()).and_then(|f| String::from_utf8(f).ok());
-    let args = custom.as_deref().unwrap_or(BOOT_ARGS).trim();
+    let args = custom.as_deref().unwrap_or(args).trim();
     info!("start", "boot-args: {args}");
     // Volatile: nothing is left in the computer's NVRAM after a restart.
     let volatile = VariableAttributes::BOOTSERVICE_ACCESS | VariableAttributes::RUNTIME_ACCESS;

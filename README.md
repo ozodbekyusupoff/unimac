@@ -1,50 +1,90 @@
 # UniMac
 
-A loader and a USB drive tool that aim to run **macOS Tahoe 26.x** on ordinary x86-64 PCs, without
-OpenCore or Clover.
+One small Windows program that makes a USB drive. Start any UEFI PC or laptop from that drive, and a menu lets you
+check the computer and try to start **macOS Tahoe 26**. No OpenCore, no Clover, no configuration files.
 
-> **It cannot install macOS yet.** The current build checks a PC, makes a USB drive and saves a hardware report.
-> In QEMU it also starts the Tahoe Recovery kernel, but not yet the Recovery window; on a real PC this has not
-> been tried. There is no release. See [docs/STATUS.md](docs/STATUS.md).
+> ### This is a preview. It cannot install macOS yet.
+> - **You can:** check whether a PC suits macOS, make the USB drive, save a hardware report.
+> - **You can try:** starting the macOS Recovery kernel. In QEMU it starts and then stops before any window appears.
+>   On real computers nobody has tried it yet.
+> - **You cannot:** install or use macOS. See [docs/STATUS.md](docs/STATUS.md) for what is missing.
 
-## What exists
+## Download
 
-| Part | What it does | Checked |
-|---|---|---|
-| `unimac-prep` | Window and command line: checks this PC, downloads Tahoe Recovery from Apple once or takes a saved image, verifies Apple's signature, writes the USB drive | Tests pass; drive images boot in QEMU. Not yet run on a Windows PC by hand |
-| `unimac-boot` | UEFI application: saves a hardware report, unpacks the Recovery image, starts `boot.efi` and the kernel | Passes in QEMU |
-| `kexts/UniSMC` | Skeleton of the SMC emulator, Rust code behind a small C++ layer | Builds; never loaded by a kernel |
-| `rules/` | Data that says which hardware is supported and why | Tests pass |
+**[Download UniMac for Windows](https://github.com/ozodbekyusupoff/unimac/releases)**: open the newest preview and take
+`UniMac-Windows-x64.exe`. It is one file and needs no installation. Windows 10 or 11, 64-bit.
 
-Nothing has been confirmed on real hardware so far.
+Windows may warn about an unknown publisher, because the program is not signed. Choose *More info*, then *Run anyway*.
+It asks for administrator rights, because only an administrator may write to a whole USB drive.
 
-## Try the hardware probe
+## Make the USB drive
 
-[docs/PROBE.md](docs/PROBE.md) explains how to make the drive, start a PC from it and send the report.
-It does not write to the PC's internal disks.
+You need a USB drive of 2 GB or more. **Everything on it will be erased.**
 
-## What you will always do by hand
+1. **Choose a macOS image.** The program downloads Tahoe Recovery from Apple (about 1 GB) and checks Apple's signature.
+   It keeps the file in `Downloads\UniMac`, so the next drive needs no download. You can also choose a `BaseSystem.dmg`
+   you already have.
+2. **Choose the USB drive.** Only removable USB drives are listed, never your internal disks.
+3. **Press Create USB drive.**
 
-Turn off Secure Boot, switch Intel RST/VMD storage to AHCI, and choose the USB drive in the boot menu.
-Software cannot do these for you.
+**Save as .img file…** makes the same drive as a file instead. Write it later with Rufus or balenaEtcher, as often as you
+like. The file contains Apple's software, so do not share it.
 
-## Build
+## Start a computer from it
+
+1. If Windows uses BitLocker or device encryption, save the recovery key first.
+2. Turn off **Secure Boot** in the firmware setup.
+3. Open the boot menu (usually F8, F11, F12 or Esc while the computer turns on) and choose the USB drive.
+4. Choose with the arrow keys and Enter, or press the number:
+
+![The menu on the USB drive](docs/images/menu.png)
+
+| Menu item | What it does |
+|---|---|
+| Save a hardware report | Writes a report to the USB drive. Happens by itself after 10 seconds |
+| Start macOS Tahoe Recovery | Experimental. Expect a hang, a black screen or a restart |
+| Start options | Mac model, text while starting, safe mode |
+| Show what was found | What is compatible in this computer and what to change in firmware setup |
+| Restart, Turn off | Remove the drive to start Windows again |
+
+UniMac itself does not write to internal disks. If a macOS window ever appears, **never press Initialize, Erase or
+Partition**: macOS sees the Windows disk too.
+
+## Which computers?
+
+| Computer | Plan |
+|---|---|
+| Intel 7th to 10th gen with its own graphics, or AMD RX 400 to 6000 | Best chance: full support planned |
+| AMD Ryzen or Intel 12th to 14th gen with AMD RX 400 to 6000 | Full support planned, needs kernel patches |
+| Only an NVIDIA card | Tahoe has no NVIDIA driver: no graphics acceleration |
+| No AVX2 processor instructions, or no UEFI | Not planned soon, or not possible |
+
+These are plans, not results. Details: [docs/HARDWARE.md](docs/HARDWARE.md).
+
+## Help by testing
+
+[docs/PROBE.md](docs/PROBE.md) explains what to send back. Reports contain no serial numbers, MAC addresses or Windows keys.
+
+## For developers
 
 Rust 1.100 or newer.
 
 ```
-cargo test                  # rules, parsers, drive writer
-cargo boot                  # target/x86_64-unknown-uefi/release/unimac-boot.efi
-cargo build -p unimac-prep --release     # needs the loader from the previous step
-tools/qemu-test.sh          # drive, loader and report in QEMU
-tools/qemu-macos.sh         # the macOS kernel in QEMU, see the comment in the file
-kexts/build.sh              # macOS with Xcode only
+cargo test                             # rules, parsers, drive writer
+cargo boot                             # the loader; build it before the program, which embeds it
+cargo build -p unimac-prep --release   # the Windows/Linux program
+tools/qemu-test.sh                     # drive, loader and report in QEMU
+tools/qemu-macos.sh                    # the macOS kernel in QEMU, see the comment in the file
+kexts/build.sh                         # macOS with Xcode only
 ```
+
+`core/` is the shared library, `boot/` the loader, `prep/` the program, `rules/` the hardware rules, `kexts/` future
+drivers. Decisions are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Legal
 
-Apple's licence allows macOS to run **only on Apple computers**. UniMac is for research and personal
-use, and you are responsible for how you use it. This repository contains no Apple software; the tool
-downloads images from Apple's own servers. UniMac is not affiliated with Apple.
+Apple's licence allows macOS to run **only on Apple computers**. UniMac is for research and personal use, and you are
+responsible for how you use it. This repository and its releases contain no Apple software; the program downloads images
+from Apple's own servers. UniMac is not affiliated with Apple.
 
 UniMac's own code is under the [BSD 3-Clause licence](LICENSE).

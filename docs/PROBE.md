@@ -5,39 +5,23 @@ with macOS Recovery. Our code writes to the USB drive and never to internal disk
 
 **Installing macOS is not possible yet.** The goal is a hardware report and, if you want, a photo of where the kernel stops.
 
-## 1. Make the drive (Windows)
+## 1. Make the drive and start from it
 
-1. Open the latest green run of *CI* on the repository's *Actions* page and download the artifact `unimac-prep-windows`.
-   GitHub asks you to sign in for this.
-2. Unpack it and run `unimac-prep.exe`. Windows asks for administrator rights, because only an administrator may write
-   to a whole drive. SmartScreen may warn about an unknown publisher: the program is not signed.
-3. Choose the image:
-   - **Download Tahoe Recovery from Apple**: downloaded from Apple once (0.96 GB) into `Downloads\UniMac` and reused after that, also offline.
-     **Download only** fetches it without a drive.
-   - **Use a BaseSystem.dmg file**: a saved copy, for example from another USB drive. `BaseSystem.chunklist` must be next to it.
-   - **No image, hardware probe only**: for a small drive.
-4. Choose the USB drive, press **Create**, read the drive's name, confirm.
-5. Press **Save report…** too. That is the second report, as Windows sees the same PC.
+Follow [README.md](../README.md). Two differences for a tester:
+- If the drive is smaller than 2 GB, choose **No image, hardware probe only**.
+- In the Windows program also press **Save report…**. That is the second report, as Windows sees the same PC.
 
-## 2. Start the PC from it
-
-1. If BitLocker or device encryption is on, save its recovery key first. Then turn off **Secure Boot** in firmware setup.
-2. Open the boot menu (usually F8, F11, F12 or Esc) and choose the USB drive.
-3. Text appears, then the result. Press **P**, or wait 10 seconds, until you see `[saved] UNIMAC\probes\001`. **Esc**
-   restarts without saving.
-4. Wait for `[done]`. The drive now holds the report. Any key except B restarts the PC.
-
+In the menu, wait until it says `Report saved on this drive: UNIMAC\probes\001`.
 If it hangs, take a photo of the screen. The log on the drive usually still shows the last step.
 
-## 3. Optional: try to start macOS
+## 2. Optional: try to start macOS
 
-Press **B** after `[done]`. It passes in QEMU only as far as `docs/STATUS.md` says; on a real PC expect a hang, a black
-screen or a restart.
-- Take a photo of the last text on the screen, then hold the power button.
+Choose **Start macOS Tahoe Recovery**. The report is saved first. It passes in QEMU only as far as `docs/STATUS.md` says.
+- Keep *Show text while starting* on. Take a photo of the last text, then hold the power button.
 - If a macOS window does appear, **never press Initialize, Erase or Partition**: macOS sees the internal Windows disk too.
 - Kernel arguments can be changed without a new build: write them in one line to `UNIMAC\boot-args.txt` on the drive.
 
-## 4. Send back
+## 3. Send back
 
 From the USB drive:
 - the folder `UNIMAC\probes\001` (a new number appears for each start)

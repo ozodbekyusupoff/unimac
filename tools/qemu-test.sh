@@ -21,13 +21,14 @@ part="$img@@1M" # the loader partition starts at 1 MiB
 # Optional second disk, for example from tools/make-apfs-test.py.
 extra=(); [ -n "${UNIMAC_DISK:-}" ] && extra=(-drive "file=$UNIMAC_DISK,format=raw,if=ide,snapshot=on")
 
+mon=$(mktemp -d)/mon
 accel=tcg; [ -w /dev/kvm ] && accel=kvm
 qemu-system-x86_64 -machine q35,accel=$accel -cpu max -smp 2 -m $memory -display none -no-reboot \
   -drive if=pflash,format=raw,readonly=on,file="$code" \
   -drive if=none,id=usb,format=raw,file="$img" -device qemu-xhci -device usb-storage,drive=usb,bootindex=0 \
   -audiodev none,id=a -device intel-hda -device hda-duplex,audiodev=a \
   ${extra[@]+"${extra[@]}"} \
-  -serial file:"$work/serial.log" &
+  -device usb-kbd -monitor unix:"$mon",server,nowait -serial file:"$work/serial.log" &
 pid=$!; trap 'kill $pid 2>/dev/null || true' EXIT
 
 for _ in $(seq "${UNIMAC_SECONDS:-180}"); do
@@ -35,6 +36,12 @@ for _ in $(seq "${UNIMAC_SECONDS:-180}"); do
   kill -0 $pid 2>/dev/null || break
   sleep 1
 done
+# With a macOS disk: choose item 2 of the menu and wait until boot.efi is found.
+if [ -n "${UNIMAC_IMAGE:-}${UNIMAC_DISK:-}" ]; then
+  sleep 4; echo 'sendkey 2' | nc -w1 -U "$mon" >/dev/null
+  for _ in $(seq 120); do grep -qa '\[boot\] found' "$work/serial.log" && break; sleep 1; done
+  grep -a '\[boot\] found' "$work/serial.log"
+fi
 kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true
 mcopy -s -i "$part" ::/UNIMAC/probes/001 "$work/out/probes" || { cat "$work/serial.log"; exit 1; }
 # mtools 4.0.50 adds "_" to the name of a copied directory.

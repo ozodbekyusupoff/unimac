@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-13. Words used here: **builds**, **passes in QEMU**, **confirmed on hardware X**.
+Updated 2026-12-16. Words used here: **builds**, **passes in QEMU**, **confirmed on hardware X**.
 Nothing is confirmed on real hardware yet.
 
 ## Stages
@@ -8,8 +8,8 @@ Nothing is confirmed on real hardware yet.
 | Stage | State |
 |---|---|
 | 0 Skeleton, CI, QEMU | Done: loader, tool and a skeleton kext build; QEMU test passes |
-| 1 Hardware probe | Passes in QEMU. **Waiting for the report from the Acer Aspire 7 A715-75G** |
-| 2 Window tool | Check, download once, reuse the saved image or a chosen `BaseSystem.dmg`, signature check and drive creation are written. Tests pass on disk images. **Not tried on Windows or a real USB drive** |
+| 1 Hardware probe and the menu on the drive | Passes in QEMU. **Waiting for the report from the Acer Aspire 7 A715-75G** |
+| 2 Window tool | Check, download once, reuse the saved image or a chosen `BaseSystem.dmg`, signature check, drive creation and `.img` files are written. Tests pass on disk images. **Not tried on Windows or a real USB drive** |
 | 3 First boot in QEMU | Passes in QEMU: `boot.efi`, the Tahoe 26.6.2 kernel, the Recovery disk as root, `launchd`. **It stops there**: no shell, no Recovery window. Kernel patches, SMC and kext injection do not exist |
 | 4 Level A hardware | Not started, needs stage 3 |
 | 5 Automatic rules | Rule engine is used by the tool and the probe; patches and kexts are not selected yet |
